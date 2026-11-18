@@ -138,6 +138,29 @@ POI_KINDS = {
 }
 
 
+SHOP_AMENITY = {"cafe": "cafe", "restaurant": "restaurante", "bar": "bar", "pub": "bar", "fast_food": "restaurante",
+                "ice_cream": "cafe", "pharmacy": "farmacia", "bank": "banco", "post_office": "correios",
+                "clinic": "clinica", "dentist": "clinica"}
+SHOP_FOOD = {"bakery", "pastry", "confectionery", "butcher", "greengrocer", "deli", "wine", "beverages", "seafood"}
+
+
+def shop_category(tags):
+    """Categoria de uma loja/cafe real com nome (para o letreiro), ou None."""
+    if not tags.get("name"):
+        return None
+    a = tags.get("amenity", "")
+    if a in SHOP_AMENITY:
+        return SHOP_AMENITY[a]
+    sh = tags.get("shop", "")
+    if not sh:
+        return None
+    if sh in ("supermarket", "convenience"):
+        return "supermercado"
+    if sh in SHOP_FOOD:
+        return "pastelaria"
+    return "loja"
+
+
 def poi_kind(tags):
     if "escola de condução" in tags.get("name", "").lower():
         return "escola de condução"
@@ -254,6 +277,7 @@ def convert(elements, water_elements, bbox):
     signals, crossings, stops, trees, places, monuments = [], [], [], [], [], []
     area_polys = {"square": [], "pedestrian": [], "park": []}
     pois = []
+    shops = []
 
     for el in elements:
         tags = el.get("tags", {})
@@ -275,6 +299,9 @@ def convert(elements, water_elements, bbox):
             pk = poi_kind(tags)
             if pk:
                 pois.append({"name": tags["name"], "kind": pk, "pos": r2(p)})
+            sc = shop_category(tags)
+            if sc:
+                shops.append({"name": tags["name"], "cat": sc, "pos": r2(p)})
             if tags.get("place") in ("square", "neighbourhood", "quarter", "suburb") and tags.get("name"):
                 places.append({"name": tags["name"], "kind": tags["place"], "pos": r2(p)})
             mk = monument_kind(tags, False)
@@ -293,6 +320,11 @@ def convert(elements, water_elements, bbox):
             c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
             if inside(c):
                 pois.append({"name": tags["name"], "kind": pk, "pos": r2(c)})
+        sc = shop_category(tags)
+        if sc and pts and el["type"] == "way":
+            c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
+            if inside(c):
+                shops.append({"name": tags["name"], "cat": sc, "pos": r2(c)})
         hw = tags.get("highway", "")
         is_area = tags.get("area") == "yes"
         if el["type"] == "way" and hw in ROAD_WIDTHS and not is_area and len(pts) >= 2:
@@ -463,6 +495,7 @@ def convert(elements, water_elements, bbox):
         "trees": trees,
         "places": uniq,
         "monuments": monuments,
+        "shops": shops,
         "areas": areas,
         "water": water_tris,
     }
@@ -491,6 +524,7 @@ def main():
     b = data["bounds"]
     print(f"Ruas: {len(data['roads'])}  Pedonais: {len(data['paths'])}  Edificios: {len(data['buildings'])}")
     print(f"Semaforos: {len(data['signals'])}  Passadeiras: {len(data['crossings'])}  STOP/cedencia: {len(data['stops'])}")
+    print(f"Lojas e cafes reais: {len(data['shops'])}")
     print(f"Arvores: {len(data['trees'])}  Elétrico: {len(data['trams'])}  Lugares: {len(data['places'])}  Monumentos: {len(data['monuments'])}")
     print(f"Areas: {[(a['kind'], len(a['tris']) // 6) for a in data['areas']]}  Agua: {len(data['water']) // 6} triangulos")
     print(f"Area: {b['max_x'] - b['min_x']:.0f} m x {b['max_z'] - b['min_z']:.0f} m -> {args[1]}")

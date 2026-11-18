@@ -220,6 +220,8 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	_add_buildings(data["buildings"])
 	_commit_layers()
 	_add_monuments(data.get("monuments", []))
+	if street_furniture:
+		_add_shop_signs(data.get("shops", []), data["buildings"])
 	if trees:
 		var real_trees: Array = data.get("trees", [])
 		if real_trees.size() >= 50:
@@ -571,6 +573,175 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 				for sd in [-1.0, 1.0]:
 					var bp: Vector2 = q0 + su * float(lon) + sn * (hw + 0.45) * float(sd)
 					bollard_spots.append(Transform3D(Basis(), Vector3(bp.x, ter.h(bp.x, bp.y) + road_height - 0.1 + 0.45, bp.y)))
+
+
+## Letreiros das lojas e cafes REAIS (nomes do OpenStreetMap), na parede do predio mais perto:
+## cor conforme o tipo (farmacia verde com cruz, cafe castanho, supermercados com a cor da marca)
+## e toldo nos cafes, restaurantes, bares e pastelarias.
+func _add_shop_signs(shops: Array, buildings: Array) -> void:
+	if shops.is_empty():
+		return
+	# Paredes dos edificios numa grelha de 30 m (para encontrar a mais perto depressa)
+	var walls: Dictionary = {}
+	for bd in buildings:
+		var poly := PackedVector2Array()
+		for p in bd["points"]:
+			poly.append(Vector2(p[0], p[1]))
+		var n := poly.size()
+		if n < 3:
+			continue
+		for i in range(n):
+			var a := poly[i]
+			var b := poly[(i + 1) % n]
+			if a.distance_to(b) < 2.5:
+				continue
+			var mid := (a + b) / 2.0
+			var out := Vector2(-(b - a).y, (b - a).x).normalized()
+			if Geometry2D.is_point_in_polygon(mid + out * 0.1, poly):
+				out = -out
+			var key := Vector2i(floori(mid.x / 30.0), floori(mid.y / 30.0))
+			if not walls.has(key):
+				walls[key] = []
+			walls[key].append([a, b, out])
+	var boards: Dictionary = {}    # cor -> Array[Transform3D]
+	var awnings: Dictionary = {}
+	var crosses: Array[Transform3D] = []
+	var placed: Array[Vector2] = []
+	var n_signs := 0
+	for sh in shops:
+		var sp := Vector2(float(sh["pos"][0]), float(sh["pos"][1]))
+		var best_d := 20.0
+		var best: Array = []
+		var gc := Vector2i(floori(sp.x / 30.0), floori(sp.y / 30.0))
+		for gx in range(gc.x - 1, gc.x + 2):
+			for gz in range(gc.y - 1, gc.y + 2):
+				for w in walls.get(Vector2i(gx, gz), []):
+					var q := Geometry2D.get_closest_point_to_segment(sp, w[0], w[1])
+					var dd := q.distance_to(sp)
+					if dd < best_d:
+						best_d = dd
+						best = [q, w[0], w[1], w[2]]
+		if best.is_empty():
+			continue
+		var wa: Vector2 = best[1]
+		var wb: Vector2 = best[2]
+		var out: Vector2 = best[3]
+		var along := (wb - wa).normalized()
+		var wall_len := wa.distance_to(wb)
+		var nm := str(sh["name"])
+		var cat := str(sh["cat"])
+		var w_board := clampf(float(nm.length()) * 0.17 + 0.5, 1.2, minf(wall_len - 0.4, 5.5))
+		if w_board < 0.8:
+			continue
+		# ao longo da parede, sem ficar por cima de outro letreiro
+		var q_best: Vector2 = best[0]
+		var t_on := clampf(q_best.distance_to(wa), w_board / 2.0 + 0.2, wall_len - w_board / 2.0 - 0.2)
+		var q0 := wa + along * t_on
+		for _try in range(4):
+			var clash := false
+			for pq in placed:
+				if pq.distance_to(q0) < w_board * 0.6 + 0.6:
+					clash = true
+					break
+			if not clash:
+				break
+			t_on = fmod(t_on + w_board + 0.4, maxf(wall_len, 0.1))
+			q0 = wa + along * t_on
+		placed.append(q0)
+		var base: float = ter.h(q0.x, q0.y) + road_height - 0.1
+		var center := q0 + out * 0.1
+		var col := _shop_color(cat, nm)
+		var face := Basis(Vector3(along.x, 0.0, along.y), Vector3.UP, Vector3(out.x, 0.0, out.y))
+		var bt := Transform3D(face * Basis.from_scale(Vector3(w_board, 0.55, 0.08)), Vector3(center.x, base + 3.1, center.y))
+		if not boards.has(col):
+			var arr0: Array[Transform3D] = []
+			boards[col] = arr0
+		var list_b: Array = boards[col]
+		list_b.append(bt)
+		if cat == "farmacia":
+			var cp := q0 + out * 0.6
+			crosses.append(Transform3D(face * Basis.from_scale(Vector3(0.5, 0.16, 0.06)), Vector3(cp.x, base + 3.9, cp.y)))
+			crosses.append(Transform3D(face * Basis.from_scale(Vector3(0.16, 0.5, 0.06)), Vector3(cp.x, base + 3.9, cp.y)))
+		if cat in ["cafe", "restaurante", "bar", "pastelaria"]:
+			var ap := q0 + out * 0.6
+			var tilt := face * Basis(Vector3.RIGHT, deg_to_rad(22.0))   # desce para fora
+			var awt := Transform3D(tilt * Basis.from_scale(Vector3(w_board + 0.3, 0.05, 1.2)), Vector3(ap.x, base + 2.6, ap.y))
+			var acol := col.darkened(0.25)
+			if not awnings.has(acol):
+				var arr1: Array[Transform3D] = []
+				awnings[acol] = arr1
+			var list_a: Array = awnings[acol]
+			list_a.append(awt)
+		# o nome, em letras brancas (ou escuras nos letreiros claros)
+		var lbl := Label3D.new()
+		lbl.text = nm
+		lbl.pixel_size = 0.0045
+		lbl.font_size = clampi(int((w_board - 0.2) / (float(maxi(nm.length(), 1)) * 0.55 * 0.0045)), 16, 44)
+		lbl.outline_size = 0
+		lbl.modulate = Color(0.08, 0.08, 0.08) if col.get_luminance() > 0.6 else Color(1.0, 1.0, 1.0)
+		lbl.double_sided = false
+		lbl.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		lbl.visibility_range_end = 70.0
+		lbl.position = Vector3(center.x + out.x * 0.05, base + 3.1, center.y + out.y * 0.05)
+		lbl.rotation.y = atan2(out.x, out.y)
+		lbl.add_to_group("sign_text")
+		add_child(lbl)
+		n_signs += 1
+	var box := BoxMesh.new()
+	box.size = Vector3(1.0, 1.0, 1.0)
+	for col in boards.keys():
+		var arr: Array[Transform3D] = []
+		arr.assign(boards[col])
+		var m := _make_material(col)
+		m.roughness = 0.5
+		_add_multimesh_chunked(box, m, arr, [])
+	for col in awnings.keys():
+		var arr2: Array[Transform3D] = []
+		arr2.assign(awnings[col])
+		var m2 := _make_material(col)
+		m2.roughness = 0.9
+		_add_multimesh_chunked(box, m2, arr2, [])
+	if not crosses.is_empty():
+		var green := _make_material(Color(0.1, 0.9, 0.3))
+		green.emission_enabled = true
+		green.emission = Color(0.1, 0.9, 0.3)
+		green.emission_energy_multiplier = 1.5
+		_add_multimesh_chunked(box, green, crosses, [])
+	print("Letreiros de lojas e cafes reais: ", n_signs)
+
+
+func _shop_color(cat: String, nm: String) -> Color:
+	var low := nm.to_lower()
+	if low.contains("continente"):
+		return Color(0.85, 0.08, 0.08)
+	if low.contains("pingo doce"):
+		return Color(0.2, 0.55, 0.25)
+	if low.contains("lidl"):
+		return Color(0.0, 0.3, 0.62)
+	if low.contains("auchan"):
+		return Color(0.85, 0.1, 0.15)
+	if low.contains("minipreço") or low.contains("minipreco"):
+		return Color(0.85, 0.1, 0.1)
+	match cat:
+		"cafe":
+			return Color(0.33, 0.2, 0.12)
+		"restaurante":
+			return Color(0.45, 0.08, 0.08)
+		"bar":
+			return Color(0.08, 0.08, 0.1)
+		"farmacia":
+			return Color(0.08, 0.5, 0.25)
+		"banco":
+			return Color(0.08, 0.2, 0.5)
+		"supermercado":
+			return Color(0.9, 0.45, 0.05)
+		"pastelaria":
+			return Color(0.55, 0.36, 0.2)
+		"correios":
+			return Color(0.8, 0.1, 0.1)
+		"clinica":
+			return Color(0.92, 0.94, 0.96)
+	return Color(0.14, 0.14, 0.17)
 
 
 ## Carros estacionados nas ruas residenciais (meio em cima do passeio, como em Lisboa).

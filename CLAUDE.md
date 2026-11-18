@@ -85,6 +85,13 @@ Godot e escolhe "substituir". Por isso:
 - car.gd ronda 9: som muito mais suave (senos graves, -10 dB, tecla U desliga), direcao menos
   sensivel e com retorno ao centro, camara mais atras (z 0.5) e FOV 70, espelhos laterais
   (SubViewports 200x130, atualizados a vez com o retrovisor).
+- LOJAS REAIS: `data["shops"]` ({name, cat, pos}; cat = cafe/restaurante/bar/farmacia/banco/
+  supermercado/pastelaria/correios/clinica/loja) -> city_loader `_add_shop_signs`: letreiro na parede
+  do edificio mais perto (grelha de paredes 30 m), nome real em Label3D (grupo sign_text, 70 m),
+  cor da marca (Continente, Pingo Doce, Lidl...), toldo nos cafes/restaurantes, cruz verde nas
+  farmacias. Baixa: 1854 lojas; Chelas: 679. Ambos os mapas vem agora da API oficial do OSM
+  (bocados juntos com tools/juntar_osm.py); a Baixa usa bbox 38.7040,-9.1480,38.7180,-9.1270.
+- Entrega: dizer-lhe para copiar TUDO o que esta no ZIP e substituir (ela nao quer listas longas).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
