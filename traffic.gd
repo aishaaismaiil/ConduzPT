@@ -9,6 +9,7 @@ extends Node3D
 var guide: Node
 var cars: Array = []
 var rng := RandomNumberGenerator.new()
+var debug_timer: float = 0.0
 
 
 func setup(g: Node) -> void:
@@ -25,6 +26,7 @@ func setup(g: Node) -> void:
 		}
 		cars.append(c)
 		_respawn(c)
+		_place(c)   # nunca ficam todos na origem do mundo
 	print("Transito: ", cars.size(), " carros")
 
 
@@ -152,6 +154,19 @@ func _place(c: Dictionary) -> void:
 func _physics_process(delta: float) -> void:
 	var player: Node3D = guide.car
 	var pp := Vector2(player.position.x, player.position.z)
+
+	# Diagnostico: de 3 em 3 segundos escreve na Saida onde estao os carros.
+	debug_timer += delta
+	if debug_timer > 3.0 and not cars.is_empty():
+		debug_timer = 0.0
+		var near_count := 0
+		for k in range(cars.size()):
+			var ck: Dictionary = cars[k]
+			var kp: Vector2 = ck["pos"]
+			if kp.distance_to(pp) < 150.0:
+				near_count += 1
+		var c0: Dictionary = cars[0]
+		print("[transito] carros a menos de 150 m: ", near_count, " | carro 0: pos=", c0["pos"], " vel=", snappedf(float(c0["speed"]), 0.1), " troco=", c0["a"], "->", c0["b"])
 	for i in range(cars.size()):
 		var c: Dictionary = cars[i]
 		var pos: Vector2 = c["pos"]
