@@ -33,6 +33,7 @@ const GEAR_ACCEL: Array = [2.4, 2.9, 2.0, 1.4, 1.0, 0.75]
 var speed: float = 0.0          # m/s, positivo = para a frente
 var crashes: int = 0
 var penalty: int = 0            # pontos perdidos por infracoes (o instrutor le isto)
+var fines_eur: int = 0          # total de multas (euros)
 var stalls: int = 0
 var crash_cooldown: float = 0.0
 
@@ -131,6 +132,12 @@ func warn(msg: String, pts: int) -> void:
 	penalty += pts
 	warn_label.text = msg + ("   (-%d pontos)" % pts if pts > 0 else "")
 	warn_time = 4.5
+
+
+## Multa (como no Codigo da Estrada): soma euros e tira pontos.
+func fine(msg: String, euros: int, pts: int) -> void:
+	fines_eur += euros
+	warn(msg + "\nMulta: %d €" % euros, pts)
 
 
 # =============================================================== construcao

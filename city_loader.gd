@@ -44,6 +44,50 @@ void fragment() {
 }
 """
 
+# Paralelepipedos de granito (muitas ruas antigas de Lisboa).
+const SETT_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	float close = 1.0 - smoothstep(10.0, 35.0, dist);
+	vec2 p = wpos.xz * 9.0;
+	p.x += step(1.0, mod(floor(p.y), 2.0)) * 0.5;
+	vec2 cell = floor(p);
+	vec2 f = fract(p);
+	float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+	float gap = (1.0 - smoothstep(0.04, 0.12, edge)) * close;
+	vec3 c = vec3(0.36, 0.35, 0.34) * (0.85 + 0.3 * hash(cell) * close);
+	c = mix(c, vec3(0.16, 0.16, 0.16), gap * 0.7);
+	ALBEDO = c;
+	ROUGHNESS = 0.7;
+}
+"""
+
+# Agua do Tejo: ondas leves, mais clara ao longe (reflexo do ceu).
+const WATER_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float t = TIME * 0.6;
+	vec2 p = wpos.xz;
+	float w = sin(p.x * 0.35 + t) * 0.5 + sin(p.y * 0.27 - t * 1.3) * 0.5 + sin((p.x + p.y) * 0.9 + t * 2.0) * 0.25;
+	vec3 view = normalize(CAMERA_POSITION_WORLD - wpos);
+	float fres = pow(1.0 - clamp(view.y, 0.0, 1.0), 3.0);
+	vec3 deep = vec3(0.10, 0.24, 0.30);
+	vec3 sky = vec3(0.62, 0.74, 0.86);
+	ALBEDO = mix(deep, sky, fres * 0.8) + w * 0.015;
+	NORMAL_MAP = vec3(0.5 + w * 0.05, 0.5 - w * 0.05, 1.0);
+	ROUGHNESS = 0.08;
+	METALLIC = 0.3;
+}
+"""
+
 # Calcada portuguesa: pedrinhas brancas com ondas pretas (como no Rossio).
 const CALCADA_SHADER := """
 shader_type spatial;
@@ -80,10 +124,19 @@ func _ready() -> void:
 		get_viewport().msaa_3d = Viewport.MSAA_2X
 	if show_ground:
 		_add_ground(data["bounds"])
-	_add_roads(data["roads"])
+	_add_water(data.get("water", []))
+	_add_areas(data.get("areas", []))
+	_add_paths(data.get("paths", []))
+	_add_roads(data["roads"], data.get("crossings", []))
+	_add_trams(data.get("trams", []))
 	_add_buildings(data["buildings"])
+	_add_monuments(data.get("monuments", []))
 	if trees:
-		_add_trees(data["roads"], data["buildings"])
+		var real_trees: Array = data.get("trees", [])
+		if real_trees.size() >= 50:
+			_add_tree_meshes(real_trees)
+		else:
+			_add_trees(data["roads"], data["buildings"])
 	if street_furniture:
 		_add_lamps(data["roads"], data["buildings"])
 		var signs := Node3D.new()
@@ -92,7 +145,7 @@ func _ready() -> void:
 		signs.call("build", data["roads"], road_height)
 	_add_light_and_environment()
 	if drive_mode:
-		_spawn_car(data["roads"])
+		_spawn_car(data)
 	else:
 		_add_fly_camera()
 	print("Cidade criada: ", data["roads"].size(), " ruas, ", data["buildings"].size(), " edificios.")
@@ -138,13 +191,17 @@ func _add_ground(bounds: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = plane
 	mi.position = Vector3((max_x + min_x) / 2.0, 0.0, (max_z + min_z) / 2.0)
-	mi.material_override = _make_material(Color(0.36, 0.45, 0.32))
+	mi.material_override = _make_material(Color(0.47, 0.46, 0.43))
 	add_child(mi)
 
 
-func _add_roads(roads: Array) -> void:
+func _add_roads(roads: Array, crossings: Array = []) -> void:
 	var st := SurfaceTool.new()   # asfalto
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cb := SurfaceTool.new()   # paralelepipedos (ruas de pedra)
+	cb.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var real_zebras := crossings.size() >= 10
+	var grid: Dictionary = {}     # para encontrar a rua mais perto de cada passadeira
 	var sw := SurfaceTool.new()   # passeios
 	sw.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var mk := SurfaceTool.new()   # marcas brancas: tracejado, linhas laterais, passadeiras
@@ -160,6 +217,7 @@ func _add_roads(roads: Array) -> void:
 		var width: float = float(road["width"])
 		var half: float = width / 2.0
 		var dashed: bool = width >= 5.0 and not bool(road.get("oneway", false))
+		var cobbled: bool = str(road.get("surface", "asphalt")) == "sett"
 		for i in range(pts.size() - 1):
 			var a := Vector2(pts[i][0], pts[i][1])
 			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
@@ -169,15 +227,25 @@ func _add_roads(roads: Array) -> void:
 				continue
 			var u := dir / seg_len
 			var nrm := Vector2(-u.y, u.x)
-			_add_ribbon(st, a, b, nrm * half, road_height)
+			_add_ribbon(cb if cobbled else st, a, b, nrm * half, road_height)
 			_add_ribbon(sw, a, b, nrm * (half + 2.2), road_height - 0.1)
+			var last_gk := Vector2i(999999, 999999)
+			for k in range(int(seg_len / 10.0) + 2):
+				var gp := a + u * minf(float(k) * 10.0, seg_len)
+				var gk := Vector2i(floori(gp.x / 20.0), floori(gp.y / 20.0))
+				if gk == last_gk:
+					continue
+				last_gk = gk
+				if not grid.has(gk):
+					grid[gk] = []
+				grid[gk].append([a, b, half])
 			# linhas continuas nas bermas
 			if width >= 6.0:
 				for sd in [-1.0, 1.0]:
 					var off: Vector2 = nrm * (half - 0.35) * float(sd)
 					_add_ribbon(mk, a + off, b + off, nrm * 0.06, road_height + 0.05)
-			# passadeiras perto dos cruzamentos
-			if seg_len > 16.0:
+			# passadeiras perto dos cruzamentos (so se o mapa nao tiver as reais)
+			if seg_len > 16.0 and not real_zebras:
 				var ka := Vector2i(roundi(a.x * 10.0), roundi(a.y * 10.0))
 				var kb := Vector2i(roundi(b.x * 10.0), roundi(b.y * 10.0))
 				if int(uses.get(ka, 0)) >= 2:
@@ -190,7 +258,28 @@ func _add_roads(roads: Array) -> void:
 					var e := minf(s + 3.0, seg_len)
 					_add_ribbon(mk, a + u * s, a + u * e, nrm * 0.1, road_height + 0.06)
 					s += 7.0
+	# Passadeiras reais (OpenStreetMap): atravessam a rua mais perto.
+	if real_zebras:
+		for cr in crossings:
+			var cpos := Vector2(float(cr[0]), float(cr[1]))
+			var best_d := 8.0
+			var best: Array = []
+			var gc := Vector2i(floori(cpos.x / 20.0), floori(cpos.y / 20.0))
+			for gx in range(gc.x - 1, gc.x + 2):
+				for gz in range(gc.y - 1, gc.y + 2):
+					for sg in grid.get(Vector2i(gx, gz), []):
+						var q := Geometry2D.get_closest_point_to_segment(cpos, sg[0], sg[1])
+						var dd := q.distance_to(cpos)
+						if dd < best_d:
+							best_d = dd
+							best = [q, sg[0], sg[1], sg[2]]
+			if best.is_empty():
+				continue
+			var su: Vector2 = (best[2] - best[1]).normalized()
+			var q0: Vector2 = best[0]
+			_add_zebra(mk, q0 - su * 1.5, su, Vector2(-su.y, su.x), float(best[3]))
 	_commit_mesh(st, Color(0.16, 0.16, 0.17), false, ASPHALT_SHADER)
+	_commit_mesh(cb, Color(0.4, 0.4, 0.4), false, SETT_SHADER)
 	_commit_mesh(sw, Color(0.62, 0.60, 0.56), false, CALCADA_SHADER)
 	_commit_mesh(mk, Color(0.85, 0.85, 0.80), true)
 
@@ -240,13 +329,16 @@ func _add_buildings(buildings: Array) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)   # arestas vivas (sem sombreado "esborratado")
 	var skipped := 0
+	# Cores tipicas das fachadas de Lisboa (quando o mapa nao diz a cor real).
 	var palette: Array[Color] = [
-		Color(0.86, 0.80, 0.68),
-		Color(0.80, 0.58, 0.47),
-		Color(0.90, 0.86, 0.72),
-		Color(0.72, 0.74, 0.78),
-		Color(0.88, 0.78, 0.52),
-		Color(0.78, 0.66, 0.60),
+		Color(0.87, 0.73, 0.42),   # amarelo pombalino
+		Color(0.89, 0.65, 0.58),   # rosa
+		Color(0.92, 0.88, 0.78),   # creme
+		Color(0.67, 0.75, 0.83),   # azul claro
+		Color(0.93, 0.91, 0.86),   # branco
+		Color(0.80, 0.53, 0.38),   # terracota
+		Color(0.76, 0.80, 0.66),   # verde claro
+		Color(0.90, 0.79, 0.55),   # ocre
 	]
 	var idx := 0
 	for b in buildings:
@@ -259,7 +351,10 @@ func _add_buildings(buildings: Array) -> void:
 		if tris.is_empty():
 			skipped += 1
 			continue
-		var wall_color: Color = palette[idx % palette.size()]
+		var wall_color: Color = palette[(idx * 7 + int(absf(poly[0].x))) % palette.size()]
+		var real_col: String = str(b.get("color", ""))
+		if real_col.begins_with("#"):
+			wall_color = Color.html(real_col)
 		# Telhado (mais escuro)
 		st.set_color(wall_color.darkened(0.3))
 		for i in range(0, tris.size(), 3):
@@ -440,7 +535,11 @@ func _add_trees(roads: Array, buildings: Array) -> void:
 			carry = s - seg
 	if spots.size() > 1800:
 		spots.resize(1800)
+	_add_tree_meshes(spots)
 
+
+## Desenha arvores nas posicoes dadas (Vector2 ou [x, z]).
+func _add_tree_meshes(spots: Array) -> void:
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = 0.12
 	trunk.bottom_radius = 0.18
@@ -450,13 +549,159 @@ func _add_trees(roads: Array, buildings: Array) -> void:
 	crown.height = 3.6
 	var trunk_t: Array[Transform3D] = []
 	var crown_t: Array[Transform3D] = []
-	for sp in spots:
+	for item in spots:
+		var sp := Vector2.ZERO
+		if item is Vector2:
+			sp = item
+		else:
+			sp = Vector2(float(item[0]), float(item[1]))
 		var sc := rng_scale(sp)
 		var bs := Basis().scaled(Vector3(sc, sc, sc))
 		trunk_t.append(Transform3D(bs, Vector3(sp.x, 1.2 * sc, sp.y)))
 		crown_t.append(Transform3D(bs, Vector3(sp.x, 3.6 * sc, sp.y)))
 	_add_multimesh(trunk, _make_material(Color(0.33, 0.22, 0.13)), trunk_t)
 	_add_multimesh(crown, _make_material(Color(0.20, 0.45, 0.20)), crown_t)
+
+
+## Malha plana feita de triangulos (lista x, z, x, z, ...) a altura y.
+func _tri_mesh(tris: Array, y: float) -> SurfaceTool:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var i := 0
+	while i + 5 < tris.size():
+		st.add_vertex(Vector3(float(tris[i]), y, float(tris[i + 1])))
+		st.add_vertex(Vector3(float(tris[i + 2]), y, float(tris[i + 3])))
+		st.add_vertex(Vector3(float(tris[i + 4]), y, float(tris[i + 5])))
+		i += 6
+	return st
+
+
+func _add_water(tris: Array) -> void:
+	if tris.is_empty():
+		return
+	var st := _tri_mesh(tris, 0.05)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var sh := Shader.new()
+	sh.code = WATER_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	mi.material_override = m
+	add_child(mi)
+	print("Rio: ", int(tris.size() / 6.0), " triangulos")
+
+
+## Pracas e zonas pedonais (calcada) e jardins (relva).
+func _add_areas(areas: Array) -> void:
+	for ar in areas:
+		var kind := str(ar["kind"])
+		var tris: Array = ar["tris"]
+		if kind == "park":
+			var st := _tri_mesh(tris, road_height - 0.14)
+			var mi := MeshInstance3D.new()
+			mi.mesh = st.commit()
+			mi.material_override = _make_material(Color(0.30, 0.45, 0.24))
+			add_child(mi)
+		else:
+			_commit_mesh(_tri_mesh(tris, road_height - 0.12), Color.WHITE, false, CALCADA_SHADER)
+
+
+## Ruas so para peoes (ex.: Rua Augusta): calcada, sem carros.
+func _add_paths(paths: Array) -> void:
+	if paths.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for pth in paths:
+		var pts: Array = pth["points"]
+		var half: float = float(pth["width"]) / 2.0
+		for i in range(pts.size() - 1):
+			var a := Vector2(pts[i][0], pts[i][1])
+			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+			if a.distance_to(b) < 0.01:
+				continue
+			var u := (b - a).normalized()
+			_add_ribbon(st, a, b, Vector2(-u.y, u.x) * half, road_height - 0.09)
+	_commit_mesh(st, Color.WHITE, false, CALCADA_SHADER)
+
+
+## Carris do eletrico (bitola de 90 cm, como em Lisboa).
+func _add_trams(trams: Array) -> void:
+	if trams.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for line in trams:
+		for i in range(line.size() - 1):
+			var a := Vector2(line[i][0], line[i][1])
+			var b := Vector2(line[i + 1][0], line[i + 1][1])
+			if a.distance_to(b) < 0.01:
+				continue
+			var u := (b - a).normalized()
+			var nrm := Vector2(-u.y, u.x)
+			for sd in [-0.45, 0.45]:
+				var off: Vector2 = nrm * float(sd)
+				_add_ribbon(st, a + off, b + off, nrm * 0.04, road_height + 0.03)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := _make_material(Color(0.55, 0.55, 0.58))
+	m.metallic = 0.9
+	m.roughness = 0.25
+	mi.material_override = m
+	add_child(mi)
+
+
+## Monumentos e fontes (posicoes reais): pedestal, coluna e estatua simples.
+func _add_monuments(mons: Array) -> void:
+	var stone := _make_material(Color(0.86, 0.84, 0.78))
+	var bronze := _make_material(Color(0.25, 0.30, 0.26))
+	bronze.metallic = 0.6
+	var water := _make_material(Color(0.25, 0.45, 0.55))
+	for mo in mons:
+		var p := Vector3(float(mo["pos"][0]), road_height - 0.1, float(mo["pos"][1]))
+		var nm := str(mo["name"]).to_lower()
+		if str(mo["kind"]) == "fountain":
+			_prim(_cyl_mesh(4.0, 0.7), p + Vector3(0.0, 0.35, 0.0), stone)
+			_prim(_cyl_mesh(3.6, 0.1), p + Vector3(0.0, 0.66, 0.0), water)
+			_prim(_cyl_mesh(0.5, 3.0), p + Vector3(0.0, 1.5, 0.0), stone)
+			continue
+		var h: float = float(mo.get("height", 0.0))
+		var tall := nm.contains("coluna") or nm.contains("pedro iv") or h > 15.0
+		if h <= 0.0:
+			h = 24.0 if tall else 9.0
+		_prim(_box_mesh(Vector3(4.0, 3.0, 4.0)), p + Vector3(0.0, 1.5, 0.0), stone)
+		if tall:
+			_prim(_cyl_mesh(0.9, h - 5.0), p + Vector3(0.0, 3.0 + (h - 5.0) / 2.0, 0.0), stone)
+			_prim(_box_mesh(Vector3(0.9, 2.0, 0.9)), p + Vector3(0.0, h - 1.0, 0.0), bronze)
+		else:
+			_prim(_box_mesh(Vector3(2.6, h - 6.0, 2.6)), p + Vector3(0.0, 3.0 + (h - 6.0) / 2.0, 0.0), stone)
+			_prim(_box_mesh(Vector3(1.4, 3.0, 2.6)), p + Vector3(0.0, h - 1.5, 0.0), bronze)
+	if not mons.is_empty():
+		print("Monumentos: ", mons.size())
+
+
+func _prim(mesh: Mesh, pos: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = mat
+	add_child(mi)
+
+
+func _cyl_mesh(r: float, h: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = r
+	m.bottom_radius = r
+	m.height = maxf(h, 0.1)
+	return m
+
+
+func _box_mesh(size: Vector3) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = Vector3(size.x, maxf(size.y, 0.1), size.z)
+	return m
 
 
 ## Candeeiros de rua (MultiMesh: muitos candeeiros por um desenho so).
@@ -547,34 +792,54 @@ func _add_fly_camera() -> void:
 	cam.make_current()
 
 
-func _spawn_car(roads: Array) -> void:
-	# Escolhe uma rua com um primeiro troco razoavelmente longo.
-	var chosen: Dictionary = {}
-	for road in roads:
-		var pts: Array = road["points"]
-		if pts.size() < 2:
-			continue
-		var d := Vector2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
-		if d.length() > 15.0:
-			chosen = road
+func _spawn_car(data: Dictionary) -> void:
+	var roads: Array = data["roads"]
+	# Comeca perto do Rossio (ou do centro do mapa), numa rua a direito.
+	var target := Vector2.ZERO
+	for pl in data.get("places", []):
+		var nm := str(pl["name"]).to_lower()
+		if nm.contains("rossio") or nm.contains("pedro iv") or nm.contains("figueira"):
+			target = Vector2(float(pl["pos"][0]), float(pl["pos"][1]))
 			break
-	if chosen.is_empty():
+	var best_d := INF
+	var a := Vector2.ZERO
+	var b := Vector2.ZERO
+	var best_road: Dictionary = {}
+	for road in roads:
+		var hw := str(road.get("highway", ""))
+		if hw == "service" or hw.ends_with("_link"):
+			continue
+		var pts: Array = road["points"]
+		for i in range(pts.size() - 1):
+			var p0 := Vector2(pts[i][0], pts[i][1])
+			var p1 := Vector2(pts[i + 1][0], pts[i + 1][1])
+			if p0.distance_to(p1) < 15.0:
+				continue
+			var d := p0.distance_to(target)
+			if d < best_d:
+				best_d = d
+				a = p0
+				b = p1
+				best_road = road
+	if best_road.is_empty():
 		_add_fly_camera()
 		return
-	var cp: Array = chosen["points"]
-	var a := Vector2(cp[0][0], cp[0][1])
-	var b := Vector2(cp[1][0], cp[1][1])
 	var dir := (b - a).normalized()
+	# Nas ruas de dois sentidos, comeca na faixa da direita.
+	var lane := 0.0
+	if not bool(best_road.get("oneway", false)):
+		lane = float(best_road["width"]) / 4.0
 	var car := CharacterBody3D.new()
 	car.set_script(load("res://car.gd"))
 	car.set("ground_y", road_height)
 	add_child(car)
 	# Comeca um pouco depois do inicio da rua, virado para a frente.
-	var start := a + dir * 5.0
+	var start := a + dir * 5.0 + Vector2(-dir.y, dir.x) * lane
 	car.position = Vector3(start.x, road_height, start.y)
 	car.rotation.y = atan2(-dir.x, -dir.y)
 	# Instrutor: percurso, instrucoes no ecra e velocimetro.
 	var guide := CanvasLayer.new()
 	guide.set_script(load("res://route_guide.gd"))
 	add_child(guide)
+	guide.set("map_data", data)
 	guide.call("setup", car, roads, road_height, self)

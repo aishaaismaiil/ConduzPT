@@ -7,6 +7,7 @@ Prototipo em Godot 4.4 (renderer Compatibility).
 - `car.gd` - carro (motor, mudancas, embraiagem, piscas, cinto, camara do condutor, espelho). Criado por codigo. Tecla H mostra todas as teclas.
 - `route_guide.gd` - instrutor: percurso, instrucoes, mini-mapa, pontos.
 - `traffic.gd` - transito.
+- `traffic_lights.gd` - semaforos, STOP e multas.
 - `minimap.gd` - mini-mapa.
 - `street_signs.gd` - placas com os nomes das ruas e sinais de transito.
 - `fly_camera.gd` - camara livre (quando `Drive Mode` esta desligado).
@@ -14,8 +15,8 @@ Prototipo em Godot 4.4 (renderer Compatibility).
 - `exemplo.json` - cidade minima para testar.
 
 ## Dados de Lisboa
-1. overpass-turbo.eu: exportar "dados brutos OSM" da zona (ruas `highway` e `building`).
-2. `python3 tools/osm_to_json.py lisboa.osm lisboa.json`
+1. Correr a pergunta de `tools/overpass_lisboa.txt` no Overpass (overpass-turbo.eu ou a API) e guardar o JSON.
+2. `python3 tools/osm_to_json.py dados.json lisboa.json --bbox 38.7040,-9.1480,38.7180,-9.1270` (precisa de `pip install shapely`)
 3. Pôr `lisboa.json` em `res://` e `Json Path = res://lisboa.json` no no raiz.
 
 Dados (c) OpenStreetMap contributors (ODbL). Manter a atribuicao.

@@ -16,6 +16,17 @@ var id_to_pos: Array[Vector2] = []
 var adj: Dictionary = {}          # id -> Dictionary(vizinho -> true)
 var out: Dictionary = {}          # id -> Dictionary(vizinhos para onde se pode seguir)
 var edge_name: Dictionary = {}    # Vector2i(a, b) -> nome da rua
+var edge_width: Dictionary = {}   # Vector2i(a, b) -> largura da rua (m)
+var edge_limit: Dictionary = {}   # Vector2i(a, b) -> limite de velocidade (km/h)
+var map_data: Dictionary = {}     # o JSON completo (lugares, semaforos, ...), posto pelo city_loader
+var places: Array = []            # lugares com nome reais (pracas, bairros)
+var lights: Node3D
+var cur_limit: float = 50.0
+var limit_timer: float = 0.0
+var fine_cooldown: float = 0.0
+var over_time: float = 0.0
+var wrong_time: float = 0.0
+var start_name: String = ""
 
 var steps: Array = []
 var step_i: int = 0
@@ -58,9 +69,14 @@ func setup(car_node: Node3D, roads_data: Array, height: float, world_node: Node3
 	rng.randomize()
 	voice = _find_voice()
 	_build_graph()
+	_load_places()
 	_build_hud()
 	_new_route()
-	print("Instrutor: ", id_to_pos.size(), " pontos, ", steps.size(), " passos, voz: ", voice if voice != "" else "nenhuma")
+	print("Instrutor: ", id_to_pos.size(), " pontos, ", steps.size(), " passos, ", places.size(), " lugares com nome, voz: ", voice if voice != "" else "nenhuma")
+	lights = Node3D.new()
+	lights.set_script(load("res://traffic_lights.gd"))
+	world.add_child(lights)
+	lights.call("setup", self, map_data.get("signals", []), map_data.get("stops", []))
 	traffic = Node3D.new()
 	traffic.set_script(load("res://traffic.gd"))
 	world.add_child(traffic)
@@ -86,12 +102,18 @@ func _build_graph() -> void:
 	for road in roads:
 		var oneway: bool = bool(road.get("oneway", false))
 		var nm: String = str(road.get("name", ""))
+		var wd: float = float(road.get("width", 6.0))
+		var lim: float = float(road.get("maxspeed", 50))
 		var prev := -1
 		for p in road["points"]:
 			var id := _get_id(Vector2(p[0], p[1]))
 			if prev != -1 and prev != id:
 				astar.connect_points(prev, id, not oneway)
 				edge_name[Vector2i(prev, id)] = nm
+				edge_width[Vector2i(prev, id)] = wd
+				edge_width[Vector2i(id, prev)] = wd
+				edge_limit[Vector2i(prev, id)] = lim
+				edge_limit[Vector2i(id, prev)] = lim
 				if not oneway:
 					edge_name[Vector2i(id, prev)] = nm
 				adj[prev][id] = true
@@ -100,6 +122,34 @@ func _build_graph() -> void:
 				if not oneway:
 					out[id][prev] = true
 			prev = id
+
+
+## Lugares com nome (pracas, bairros) que servem de destino ao instrutor.
+func _load_places() -> void:
+	for pl in map_data.get("places", []):
+		var pos := Vector2(float(pl["pos"][0]), float(pl["pos"][1]))
+		var id := _closest_id(pos)
+		if id_to_pos[id].distance_to(pos) > 120.0 or adj[id].size() < 2:
+			continue
+		places.append({"name": str(pl["name"]), "pos": pos, "id": id})
+
+
+## A rua (troco a -> b) mais perto de p. Devolve Vector2i(-1, -1) se nao houver.
+func nearest_edge(p: Vector2) -> Vector2i:
+	var n := _closest_id(p)
+	var best := Vector2i(-1, -1)
+	var best_d := INF
+	for m in adj[n].keys():
+		var a := id_to_pos[n]
+		var b := id_to_pos[int(m)]
+		var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+		if d < best_d:
+			best_d = d
+			best = Vector2i(n, int(m))
+	var w: float = float(edge_width.get(best, 6.0))
+	if best_d > w / 2.0 + 2.0:
+		return Vector2i(-1, -1)
+	return best
 
 
 func _find_voice() -> String:
@@ -217,7 +267,32 @@ func _new_route() -> void:
 	var p := Vector2(car.position.x, car.position.z)
 	var start_id := _closest_id(p)
 	var path := PackedInt64Array()
+	var place_name := ""
+	start_name = ""
+	var best_sd := 250.0
+	for pl in places:
+		var ppos: Vector2 = pl["pos"]
+		var sd := ppos.distance_to(p)
+		if sd < best_sd:
+			best_sd = sd
+			start_name = str(pl["name"])
+	# 1.o: tenta um destino com nome real (praca, bairro...)
+	var order := range(places.size())
+	order.shuffle()
+	for k in order:
+		var pl: Dictionary = places[k]
+		var pid: int = int(pl["id"])
+		var dist := id_to_pos[start_id].distance_to(id_to_pos[pid])
+		if dist < 300.0 or dist > 1400.0 or str(pl["name"]) == start_name:
+			continue
+		var candidate := astar.get_id_path(start_id, pid)
+		if candidate.size() > 3:
+			path = candidate
+			place_name = str(pl["name"])
+			break
 	for attempt in range(300):
+		if not path.is_empty():
+			break
 		var cand := rng.randi_range(0, id_to_pos.size() - 1)
 		var dist := id_to_pos[start_id].distance_to(id_to_pos[cand])
 		var lo := 300.0 if attempt < 150 else 120.0
@@ -230,7 +305,7 @@ func _new_route() -> void:
 			path = candidate
 			break
 	if path.is_empty():
-		info_label.text = "Sem percurso. Carrega em R para tentar outra vez."
+		info_label.text = "Sem percurso. Carrega em P para tentar outra vez."
 		return
 	route_ids = path
 
@@ -251,7 +326,9 @@ func _new_route() -> void:
 	var last_pos: Vector2 = id_to_pos[int(path[path.size() - 1])]
 	steps.append({"pos": last_pos, "text": "chegue ao destino", "last": true})
 	dest_pos = last_pos
-	dest_name = str(edge_name.get(Vector2i(int(path[path.size() - 2]), int(path[path.size() - 1])), ""))
+	dest_name = place_name
+	if dest_name == "":
+		dest_name = str(edge_name.get(Vector2i(int(path[path.size() - 2]), int(path[path.size() - 1])), ""))
 	for id in path:
 		route_pts.append(id_to_pos[int(id)])
 	for k in range(route_pts.size() - 1):
@@ -259,7 +336,12 @@ func _new_route() -> void:
 
 	_draw_route(path)
 	_make_marker(last_pos)
-	_say("Novo percurso. Siga as instruções.")
+	if place_name != "":
+		var from_txt := (" de " + start_name) if start_name != "" else ""
+		car.call("warn", "Novo percurso" + from_txt + " até " + place_name + ".", 0)
+		_say("Vamos" + from_txt + " até " + place_name + ".")
+	else:
+		_say("Novo percurso. Siga as instruções.")
 
 
 func _draw_route(path: PackedInt64Array) -> void:
@@ -336,19 +418,65 @@ func _reset_car() -> void:
 
 # ---------------------------------------------------------------- jogo
 
+## Limite de velocidade da rua onde estas, multas por excesso de velocidade
+## e por circular em sentido proibido (como no Codigo da Estrada).
+func _check_road_rules(delta: float, cp: Vector2, kmh: float) -> void:
+	fine_cooldown = maxf(0.0, fine_cooldown - delta)
+	limit_timer -= delta
+	var e := Vector2i(-1, -1)
+	if limit_timer <= 0.0:
+		limit_timer = 0.25
+		e = nearest_edge(cp)
+		if e.x != -1:
+			cur_limit = float(edge_limit.get(e, 50.0))
+			# Sentido proibido: a rua so tem o sentido b -> a e vais de a para b?
+			var yaw: float = car.rotation.y
+			var fwd := Vector2(-sin(yaw), -cos(yaw)) * signf(float(car.get("speed")))
+			var d := (id_to_pos[e.y] - id_to_pos[e.x]).normalized()
+			var legal_ab: bool = out[e.x].has(e.y)
+			var legal_ba: bool = out[e.y].has(e.x)
+			var going_ab := fwd.dot(d) > 0.6
+			var going_ba := fwd.dot(d) < -0.6
+			if kmh > 6.0 and ((going_ab and not legal_ab) or (going_ba and not legal_ba)):
+				wrong_time += 0.25
+			else:
+				wrong_time = 0.0
+	if wrong_time > 1.5 and fine_cooldown <= 0.0:
+		car.call("fine", "Circulação em sentido proibido!", 250, 30)
+		fine_cooldown = 12.0
+		wrong_time = 0.0
+	# Excesso de velocidade (dentro da localidade)
+	var excess := kmh - cur_limit
+	if excess > 8.0:
+		over_time += delta
+	else:
+		over_time = 0.0
+	if over_time > 2.5 and fine_cooldown <= 0.0:
+		if excess > 40.0:
+			car.call("fine", "Excesso de velocidade muito grave (%d km/h em zona de %d)!" % [int(kmh), int(cur_limit)], 500, 40)
+		elif excess > 20.0:
+			car.call("fine", "Excesso de velocidade grave (%d km/h em zona de %d)!" % [int(kmh), int(cur_limit)], 120, 20)
+		else:
+			car.call("fine", "Excesso de velocidade (%d km/h em zona de %d)." % [int(kmh), int(cur_limit)], 60, 10)
+		fine_cooldown = 15.0
+		over_time = 0.0
+
+
 func _process(delta: float) -> void:
 	if car == null:
 		return
 	var vp := get_viewport().get_visible_rect().size
 	var kmh := absf(float(car.get("speed"))) * 3.6
-	var limit := 50.0
+	var cp := Vector2(car.position.x, car.position.z)
+	_check_road_rules(delta, cp, kmh)
+	var limit := cur_limit
 	var over := kmh > limit + 3.0
 	speed_label.text = "%d km/h  (limite %d)" % [int(kmh), int(limit)]
 	speed_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3) if over else Color(1.0, 1.0, 1.0))
 	speed_label.position = Vector2(24.0, vp.y - 84.0)
 	help_label.position = Vector2(24.0, vp.y - 34.0)
-	score_label.text = "Pontos: " + str(score)
-	score_label.position = Vector2(vp.x / 2.0 - 70.0, 14.0)
+	score_label.text = "Pontos: %d    Multas: %d €" % [score, int(car.get("fines_eur"))]
+	score_label.position = Vector2(vp.x / 2.0 - 150.0, 14.0)
 	minimap.position = Vector2(vp.x - 234.0, 18.0)
 	minimap.queue_redraw()
 

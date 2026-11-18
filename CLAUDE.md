@@ -21,7 +21,7 @@ Godot e escolhe "substituir". Por isso:
 - Todos os `.gd` e `.json` ficam na **raiz** do repositorio, tal como em `res://`.
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
-  `res://fly_camera.gd`, `res://street_signs.gd`).
+  `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
@@ -36,17 +36,25 @@ Godot e escolhe "substituir". Por isso:
   rpm e som do motor (AudioStreamGenerator), o motor vai abaixo. Camara do condutor (C troca),
   olhar Q/E/B, espelho retrovisor (M), painel, lista "antes de arrancar", ajuda (H).
   `penalty` (pontos perdidos), `blinker`, `warn(msg, pts)`, `place_at()`.
-- `route_guide.gd` - grafo das ruas (AStar2D), percurso, instrucoes, voz (TTS, so se a opcao do
-  projeto estiver ligada), HUD, pontos, verifica o pisca nas curvas, soma `car.penalty`,
-  recalculo se sair do percurso. Teclas P (novo percurso) e T (repor o carro).
+- `route_guide.gd` - grafo das ruas (AStar2D), percurso para lugares com nome real (`places`),
+  instrucoes, voz (TTS, so se a opcao do projeto estiver ligada), HUD, pontos e multas, pisca nas
+  curvas, limite por rua (`maxspeed`), multas por excesso de velocidade e sentido proibido,
+  recalculo se sair do percurso. Recebe `map_data` (JSON inteiro). Teclas P e T.
 - `traffic.gd` - carros IA (AnimatableBody3D) que seguem o grafo, pela direita, travam se houver
-  alguem a frente.
+  alguem a frente, param nos semaforos vermelhos e no STOP.
+- `traffic_lights.gd` - semaforos (posicoes reais do OSM; sem dados, cruzamentos com 4+ ruas),
+  2 fases, linhas de paragem, sinais STOP/cedencia; multas a jogadora (vermelho, STOP).
+  `stop_distance(de, para, falta, ja_parou)` para o transito.
 - `minimap.gd` - mini-mapa.
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
-- `lisboa.json` / `exemplo.json` - dados. `tools/osm_to_json.py` converte OSM XML em JSON
-  (x = este, z = sul; norte = -Z). Dados (c) OpenStreetMap contributors (ODbL).
+- `lisboa.json` / `exemplo.json` - dados. `tools/osm_to_json.py` converte Overpass JSON (ou OSM XML)
+  em JSON (x = este, z = sul; norte = -Z), com roads (maxspeed, surface), paths, buildings (color),
+  trams, signals, crossings, stops, trees, places, monuments, areas e water (triangulos, via
+  shapely). Pergunta Overpass em `tools/overpass_lisboa.txt`. O overpass-api.de recusa ligacoes
+  deste ambiente (reset no TLS): a utilizadora descarrega no browser e carrega no GitHub.
+  Dados (c) OpenStreetMap contributors (ODbL).
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
@@ -63,11 +71,15 @@ Godot e escolhe "substituir". Por isso:
   mini-mapa, pontos, arvores, ceu.
 - Transito corrigido (era `sync_to_physics = true` no AnimatableBody3D, que prendia os carros
   na origem). `traffic.gd` ainda escreve diagnostico "[transito] ..." de 3 em 3 s.
-- A conducao realista, os graficos novos e as placas ainda nao foram confirmados pela utilizadora.
+- A conducao realista, os graficos novos, as placas, semaforos e multas ainda nao foram
+  confirmados pela utilizadora. O `lisboa.json` ainda e o antigo (Baixa pequena, sem rio).
+- Correr o Godot aqui (binario descarregado) foi bloqueado pelas regras da sessao: nao insistir.
+- Objetivo do jogo (opiniao do Reddit): ATS/BeamNG nao fazem cumprir regras; o ConduzPT deve
+  ser o simulador que faz cumprir o Codigo da Estrada em ruas reais (multas, pontos).
 - Voz do instrutor: so funciona se o macOS tiver voz portuguesa instalada (ela nao tem espaco).
 
 ## Proximos passos (ideias, por ordem)
 2. Percursos fixos com nome (ex.: Rossio -> Praca do Comercio): exige descarregar area maior
    no Overpass e atribuir coordenadas.
-3. Semaforos e prioridades nos cruzamentos.
+3. Prioridades nos cruzamentos (ceder a direita), peoes nas passadeiras, eletricos.
 4. Mais graficos (texturas, mobiliario urbano) - limitado por nao haver assets.

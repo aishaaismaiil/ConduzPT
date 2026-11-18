@@ -202,10 +202,28 @@ func _physics_process(delta: float) -> void:
 			var ahead := dlt.dot(dir)
 			if ahead > 0.0 and ahead < 16.0 and absf(dlt.dot(side)) < 2.8:
 				target = 0.0 if ahead < 8.0 else minf(target, 4.0)
+		# Semaforos e STOP: travar ate a linha de paragem.
+		var waiting := false
+		if guide.lights != null:
+			var ea: int = int(c["a"])
+			var eb: int = int(c["b"])
+			var seg_len: float = guide.id_to_pos[ea].distance_to(guide.id_to_pos[eb])
+			var stopped_key := Vector2i(ea, eb)
+			var done: bool = c.get("stopped_at", Vector2i(-1, -1)) == stopped_key
+			var sd: float = guide.lights.call("stop_distance", ea, eb, seg_len - float(c["t"]), done)
+			if sd >= 0.0:
+				waiting = true
+				if sd < 1.5:
+					target = 0.0
+				else:
+					target = minf(target, sqrtf(2.0 * 3.0 * maxf(sd - 1.5, 0.0)))
+				if sd < 4.0 and float(c["speed"]) < 0.3:
+					c["stopped_at"] = stopped_key
+					c["stuck"] = 0.0
 		var sp := float(c["speed"])
 		sp = move_toward(sp, target, (14.0 if target < sp else 5.0) * delta)
 		c["speed"] = sp
-		if sp < 0.1:
+		if sp < 0.1 and not waiting:
 			c["stuck"] = float(c["stuck"]) + delta
 		else:
 			c["stuck"] = 0.0
@@ -228,6 +246,6 @@ func _physics_process(delta: float) -> void:
 
 		# Se ficou preso ou ficou longe demais, volta a nascer perto de ti.
 		var np: Vector2 = c["pos"]
-		if float(c["stuck"]) > 8.0 or np.distance_to(pp) > 380.0:
+		if float(c["stuck"]) > 30.0 or np.distance_to(pp) > 380.0:
 			_respawn(c)
 			_place(c, 0.0)
