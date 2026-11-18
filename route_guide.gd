@@ -30,6 +30,18 @@ var fine_cooldown: float = 0.0
 var over_time: float = 0.0
 var wrong_time: float = 0.0
 var start_name: String = ""
+# Escolhas do menu inicial (postas pelo city_loader antes do setup)
+var route_mode: String = "aleatorio"   # "exame", "ida_volta", "aleatorio", "livre"
+var start_point: Vector2 = Vector2.ZERO
+var start_label: String = ""
+var dest_point: Vector2 = Vector2.ZERO
+var dest_label: String = ""
+var going_back: bool = false
+var edge_round: Dictionary = {}   # Vector2i(a, b) -> true se o troco e de uma rotunda
+var edge_lanes: Dictionary = {}   # Vector2i(a, b) -> numero de faixas nesse sentido
+var lane_warned: bool = false
+var blink_ok: bool = false        # o pisca certo esteve ligado perto da manobra
+var round_tip: bool = false
 
 var steps: Array = []
 var step_i: int = 0
@@ -108,6 +120,9 @@ func _build_graph() -> void:
 		var wd: float = float(road.get("width", 6.0))
 		var lim: float = float(road.get("maxspeed", 50))
 		var surf: String = str(road.get("surface", "asphalt"))
+		var is_round: bool = bool(road.get("roundabout", false))
+		var l_fw: int = int(road.get("lanes_fw", 1))
+		var l_bw: int = int(road.get("lanes_bw", 0 if oneway else 1))
 		var prev := -1
 		for p in road["points"]:
 			var id := _get_id(Vector2(p[0], p[1]))
@@ -120,6 +135,10 @@ func _build_graph() -> void:
 				edge_limit[Vector2i(id, prev)] = lim
 				edge_surface[Vector2i(prev, id)] = surf
 				edge_surface[Vector2i(id, prev)] = surf
+				edge_lanes[Vector2i(prev, id)] = maxi(l_fw, 1)
+				edge_lanes[Vector2i(id, prev)] = maxi(l_bw, 1)
+				if is_round:
+					edge_round[Vector2i(prev, id)] = true
 				if not oneway:
 					edge_name[Vector2i(id, prev)] = nm
 				adj[prev][id] = true
@@ -241,6 +260,127 @@ func _turn_text(ang: float) -> String:
 	return "vire ligeiramente à " + side
 
 
+## Percurso de exame: partida -> rotunda mais perto -> supermercado/centro comercial (se houver)
+## -> volta a partida. Assim treina-se o que mais sai no exame: rotundas, faixas, cruzamentos.
+func _exam_path(start_id: int) -> PackedInt64Array:
+	var sp := id_to_pos[start_id]
+	var via: Array[int] = []
+	# rotunda mais perto (ate 1,5 km)
+	var best_r := -1
+	var best_d := 1500.0
+	for e in edge_round.keys():
+		var ev: Vector2i = e
+		var a: int = ev.x
+		var d := id_to_pos[a].distance_to(sp)
+		if d < best_d and d > 80.0:
+			best_d = d
+			best_r = a
+	if best_r != -1:
+		via.append(best_r)
+	# um supermercado / centro comercial (ex.: Continente) ou outro lugar com nome
+	var best_p := -1
+	var best_pd := INF
+	for pl in places:
+		var nm := str(pl["name"]).to_lower()
+		var pid: int = int(pl["id"])
+		var d2 := id_to_pos[pid].distance_to(sp)
+		var bonus := 0.0 if (nm.contains("continente") or nm.contains("pingo") or nm.contains("lidl") or nm.contains("auchan")) else 600.0
+		if d2 > 250.0 and d2 < 1800.0 and d2 + bonus < best_pd:
+			best_pd = d2 + bonus
+			best_p = pid
+	if best_p != -1:
+		via.append(best_p)
+	via.append(start_id)
+	var path := PackedInt64Array([start_id])
+	var cur := start_id
+	for v in via:
+		var seg := astar.get_id_path(cur, v)
+		if seg.size() < 2:
+			continue
+		for k in range(1, seg.size()):
+			path.append(seg[k])
+		cur = v
+	return path if path.size() > 3 else PackedInt64Array()
+
+
+## No da rotunda com uma saida (rua que sai da rotunda)?
+func _has_exit(n: int) -> bool:
+	for m in out[n].keys():
+		if not edge_round.has(Vector2i(n, int(m))):
+			return true
+	return false
+
+
+func _ordinal(k: int) -> String:
+	return "%d.ª" % k
+
+
+## Cria as instrucoes: viragens, faixas a usar, rotundas (com a saida certa) e pisca.
+func _build_steps(path: PackedInt64Array) -> void:
+	var i := 1
+	while i < path.size() - 1:
+		var n := int(path[i])
+		var e_in := Vector2i(int(path[i - 1]), n)
+		var e_out := Vector2i(n, int(path[i + 1]))
+		# --- Rotunda: conta as saidas ate a nossa
+		if not edge_round.has(e_in) and edge_round.has(e_out):
+			var exits := 0
+			var j := i + 1
+			while j < path.size() - 1 and edge_round.has(Vector2i(int(path[j]), int(path[j + 1]))):
+				if _has_exit(int(path[j])):
+					exits += 1
+				j += 1
+			var taken := exits + 1
+			var out_name: String = str(edge_name.get(Vector2i(int(path[j]), int(path[mini(j + 1, path.size() - 1)])), ""))
+			var lanes_r: int = int(edge_lanes.get(e_out, 1))
+			var text := "na rotunda, saia na " + _ordinal(taken) + " saída"
+			if out_name != "":
+				text += " (" + out_name + ")"
+			if lanes_r >= 2:
+				if taken <= 1:
+					text += ". Use a faixa da direita"
+				else:
+					text += ". Pode usar a faixa interior, mas passe para a direita antes de sair"
+			steps.append({"pos": id_to_pos[n], "text": text, "last": false, "blink": 0, "lane": 0, "round": true})
+			if j < path.size() - 1:
+				steps.append({"pos": id_to_pos[int(path[j])], "text": "saia da rotunda com pisca à direita" + ((", " + out_name) if out_name != "" else ""),
+					"last": false, "blink": 1, "lane": 0, "round": false})
+			i = j + 1
+			continue
+		# --- Viragem normal num cruzamento
+		if adj[n].size() >= 3 and not edge_round.has(e_in):
+			var a: Vector2 = id_to_pos[int(path[i - 1])]
+			var b: Vector2 = id_to_pos[n]
+			var c: Vector2 = id_to_pos[int(path[i + 1])]
+			var text := _turn_text(rad_to_deg((b - a).angle_to(c - b)))
+			if text != "":
+				var blink := _blink_needed(text)
+				var lane := 0
+				# Mais de uma faixa no nosso sentido? Diz para que faixa mudar.
+				if int(edge_lanes.get(e_in, 1)) >= 2 and blink != 0:
+					lane = blink
+					text = "mude para a faixa da " + ("esquerda" if blink == -1 else "direita") + " e " + text
+				var nm: String = str(edge_name.get(e_out, ""))
+				if nm != "":
+					text += ", " + nm
+				steps.append({"pos": b, "text": text, "last": false, "blink": blink, "lane": lane, "round": false})
+		i += 1
+
+
+## Esta na faixa certa? side: -1 esquerda, 1 direita. Usa a rua onde o carro esta.
+func _in_lane(p: Vector2, side: int) -> bool:
+	var e := nearest_edge(p)
+	if e.x == -1:
+		return true
+	var a := id_to_pos[e.x]
+	var dir := (id_to_pos[e.y] - a).normalized()
+	var off := (p - a).dot(Vector2(-dir.y, dir.x))   # positivo = a direita do eixo da rua
+	var half: float = float(edge_width.get(e, 6.0)) / 2.0
+	var two_way: bool = out[e.y].has(e.x)
+	var mid := half / 2.0 if two_way else 0.0
+	return off < mid if side == -1 else off > mid
+
+
 ## -1 = precisa do pisca esquerdo, 1 = direito, 0 = nao precisa.
 func _blink_needed(text: String) -> int:
 	if text.begins_with("vire"):
@@ -274,6 +414,8 @@ func _new_route() -> void:
 	var start_id := _closest_id(p)
 	var path := PackedInt64Array()
 	var place_name := ""
+	lane_warned = false
+	round_tip = false
 	start_name = ""
 	var best_sd := 250.0
 	for pl in places:
@@ -282,20 +424,39 @@ func _new_route() -> void:
 		if sd < best_sd:
 			best_sd = sd
 			start_name = str(pl["name"])
-	# 1.o: tenta um destino com nome real (praca, bairro...)
-	var order := range(places.size())
-	order.shuffle()
-	for k in order:
-		var pl: Dictionary = places[k]
-		var pid: int = int(pl["id"])
-		var dist := id_to_pos[start_id].distance_to(id_to_pos[pid])
-		if dist < 300.0 or dist > 1400.0 or str(pl["name"]) == start_name:
-			continue
-		var candidate := astar.get_id_path(start_id, pid)
-		if candidate.size() > 3:
-			path = candidate
-			place_name = str(pl["name"])
-			break
+
+	match route_mode:
+		"livre":
+			info_label.text = "Condução livre: explore à vontade.\nAs regras contam na mesma!"
+			dest_name = ""
+			return
+		"exame":
+			path = _exam_path(start_id)
+			if not path.is_empty():
+				place_name = (start_label if start_label != "" else "o ponto de partida") + " (fim do percurso de exame)"
+		"ida_volta":
+			var target := start_point if going_back else dest_point
+			var tid := _closest_id(target)
+			if tid != start_id:
+				path = astar.get_id_path(start_id, tid)
+				place_name = start_label if going_back else dest_label
+			going_back = not going_back
+
+	# Percurso aleatorio: um lugar com nome real (praca, bairro...) ou, se nao houver, um ponto ao calhas
+	if path.is_empty():
+		var order := range(places.size())
+		order.shuffle()
+		for k in order:
+			var pl: Dictionary = places[k]
+			var pid: int = int(pl["id"])
+			var dist := id_to_pos[start_id].distance_to(id_to_pos[pid])
+			if dist < 300.0 or dist > 1400.0 or str(pl["name"]) == start_name:
+				continue
+			var candidate := astar.get_id_path(start_id, pid)
+			if candidate.size() > 3:
+				path = candidate
+				place_name = str(pl["name"])
+				break
 	for attempt in range(300):
 		if not path.is_empty():
 			break
@@ -314,21 +475,7 @@ func _new_route() -> void:
 		info_label.text = "Sem percurso. Carrega em P para tentar outra vez."
 		return
 	route_ids = path
-
-	for i in range(1, path.size() - 1):
-		var n := int(path[i])
-		if adj[n].size() < 3:
-			continue
-		var a: Vector2 = id_to_pos[int(path[i - 1])]
-		var b: Vector2 = id_to_pos[n]
-		var c: Vector2 = id_to_pos[int(path[i + 1])]
-		var text := _turn_text(rad_to_deg((b - a).angle_to(c - b)))
-		if text == "":
-			continue
-		var nm: String = str(edge_name.get(Vector2i(n, int(path[i + 1])), ""))
-		if nm != "":
-			text += ", " + nm
-		steps.append({"pos": b, "text": text, "last": false})
+	_build_steps(path)
 	var last_pos: Vector2 = id_to_pos[int(path[path.size() - 1])]
 	steps.append({"pos": last_pos, "text": "chegue ao destino", "last": true})
 	dest_pos = last_pos
@@ -536,7 +683,20 @@ func _process(delta: float) -> void:
 		said_far = true
 		_say("Daqui a %d metros, %s" % [int(round(d / 10.0)) * 10, text])
 	# Pisca: lembra a tempo e tira pontos se fizer a curva sem ele.
-	var need := _blink_needed(text)
+	var need: int = int(st.get("blink", _blink_needed(text)))
+	var want_lane: int = int(st.get("lane", 0))
+	if not is_last and want_lane != 0 and not lane_warned and d < 22.0 and not _in_lane(p, want_lane):
+		lane_warned = true
+		car.call("warn", "Devia estar na faixa da " + ("esquerda" if want_lane == -1 else "direita") + " para esta manobra!", 5)
+	if bool(st.get("round", false)) and not round_tip and d < 70.0:
+		round_tip = true
+		var g: int = int(car.get("gear"))
+		var tip := "Rotunda: abrande, ceda a passagem a quem já circula nela"
+		if bool(car.get("manual")) and g > 2:
+			tip += " e reduza para 2.ª"
+		car.call("warn", tip + ".", 0)
+	if need != 0 and d < 60.0 and int(car.get("blinker")) == need:
+		blink_ok = true
 	if not is_last and need != 0 and not said_blink and d < 55.0 and int(car.get("blinker")) != need:
 		said_blink = true
 		car.call("warn", "Ligue o pisca para a " + ("esquerda (Z)" if need == -1 else "direita (X)") + ".", 0)
@@ -557,9 +717,12 @@ func _process(delta: float) -> void:
 			_say("Chegou ao seu destino.")
 			arrived_timer = 7.0
 		else:
-			if need != 0 and int(car.get("blinker")) != need:
-				car.call("warn", "Fez a curva sem pisca!", 10)
+			if need != 0 and not blink_ok and int(car.get("blinker")) != need:
+				car.call("warn", "Fez a manobra sem pisca!", 10)
 			step_i += 1
 			said_far = false
 			said_near = false
 			said_blink = false
+			lane_warned = false
+			round_tip = false
+			blink_ok = false

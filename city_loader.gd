@@ -168,8 +168,36 @@ void fragment() {
 """
 
 
+var map_cache: Dictionary = {}
+
+
+## Primeiro aparece o menu (mapa, partida, percurso). A cidade so e construida depois.
 func _ready() -> void:
-	var data := _load_json(json_path)
+	var maps: Array = []
+	var known: Array = [["res://chelas.json", "Chelas / Olivais / Marvila"], ["res://lisboa.json", "Baixa / Chiado / Rossio / Cais do Sodré"]]
+	for m in known:
+		if FileAccess.file_exists(str(m[0])):
+			maps.append({"path": m[0], "name": m[1]})
+	if maps.is_empty() and FileAccess.file_exists(json_path):
+		maps.append({"path": json_path, "name": json_path.get_file()})
+	if maps.is_empty():
+		push_error("Nao encontrei nenhum mapa (.json) na pasta do projeto.")
+		return
+	var menu := CanvasLayer.new()
+	menu.set_script(load("res://menu.gd"))
+	add_child(menu)
+	menu.call("setup", self, maps)
+
+
+## Le um mapa (e guarda-o para nao ler duas vezes).
+func load_map(path: String) -> Dictionary:
+	if not map_cache.has(path):
+		map_cache[path] = _load_json(path)
+	return map_cache[path]
+
+
+## Constroi a cidade e comeca o jogo com as escolhas do menu.
+func start_game(data: Dictionary, choice: Dictionary) -> void:
 	if data.is_empty():
 		return
 	_setup_layer_materials()
@@ -198,7 +226,7 @@ func _ready() -> void:
 		signs.call("build", data["roads"], road_height)
 	_add_light_and_environment()
 	if drive_mode:
-		_spawn_car(data)
+		_spawn_car(data, choice)
 		if trams and player != null:
 			var tram_node := Node3D.new()
 			tram_node.set_script(load("res://trams.gd"))
@@ -393,6 +421,8 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 		var width: float = float(road["width"])
 		var half: float = width / 2.0
 		var dashed: bool = width >= 5.0 and not bool(road.get("oneway", false))
+		if int(road.get("lanes_fw", 1)) >= 2 or int(road.get("lanes_bw", 1)) >= 2:
+			dashed = false   # o eixo vai a linha continua (desenhada com as faixas)
 		var surf := "sett" if str(road.get("surface", "asphalt")) == "sett" else "asphalt"
 		var along := 0.0
 		for i in range(pts.size() - 1):
@@ -423,6 +453,24 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 					grid[gk] = []
 				grid[gk].append([a, b, half])
 			var mk := _st("marks", mid)
+			# Faixas: separadores tracejados entre faixas do mesmo sentido; entre sentidos,
+			# linha continua se houver 2 ou mais faixas para algum dos lados.
+			var l_fw: int = maxi(int(road.get("lanes_fw", 1)), 1)
+			var l_bw: int = int(road.get("lanes_bw", 0 if bool(road.get("oneway", false)) else 1))
+			var n_l := l_fw + l_bw
+			if n_l >= 2:
+				var lw := width / float(n_l)
+				for k in range(1, n_l):
+					var off_l := -half + lw * float(k)
+					var base := a + nrm * off_l
+					if k == l_bw and l_bw > 0 and (l_fw >= 2 or l_bw >= 2):
+						_ribbon(mk, base, base + u * seg_len, nrm * 0.08, road_height + 0.06)
+					elif k != l_bw or not dashed:
+						var s2 := 1.0
+						while s2 < seg_len - 1.0:
+							var e2 := minf(s2 + 3.0, seg_len)
+							_ribbon(mk, base + u * s2, base + u * e2, nrm * 0.07, road_height + 0.06)
+							s2 += 9.0
 			# linhas continuas nas bermas
 			if width >= 6.0:
 				for sd in [-1.0, 1.0]:
@@ -1147,11 +1195,12 @@ func _box_mesh(size: Vector3) -> BoxMesh:
 	return m
 
 
-func _spawn_car(data: Dictionary) -> void:
+func _spawn_car(data: Dictionary, choice: Dictionary) -> void:
 	var roads: Array = data["roads"]
-	# Comeca perto do Rossio (ou do centro do mapa), numa rua a direito.
+	# Comeca no ponto escolhido no menu (ou perto do Rossio / centro do mapa), numa rua a direito.
 	var target := Vector2.ZERO
-	for pl in data.get("places", []):
+	var chosen_start: Vector2 = choice.get("start", Vector2.ZERO)
+	for pl in ([] if chosen_start != Vector2.ZERO else data.get("places", [])):
 		var nm := str(pl["name"]).to_lower()
 		if nm.contains("rossio") or nm.contains("pedro iv") or nm.contains("figueira"):
 			target = Vector2(float(pl["pos"][0]), float(pl["pos"][1]))
@@ -1176,6 +1225,25 @@ func _spawn_car(data: Dictionary) -> void:
 				a = p0
 				b = p1
 				best_road = road
+	if chosen_start != Vector2.ZERO:
+		target = chosen_start
+		best_d = INF
+		for road in roads:
+			var hw2 := str(road.get("highway", ""))
+			if hw2.ends_with("_link"):
+				continue
+			var pts2: Array = road["points"]
+			for i in range(pts2.size() - 1):
+				var q0 := Vector2(pts2[i][0], pts2[i][1])
+				var q1 := Vector2(pts2[i + 1][0], pts2[i + 1][1])
+				if q0.distance_to(q1) < 10.0:
+					continue
+				var d2 := Geometry2D.get_closest_point_to_segment(target, q0, q1).distance_to(target)
+				if d2 < best_d:
+					best_d = d2
+					a = q0
+					b = q1
+					best_road = road
 	if best_road.is_empty():
 		_add_fly_camera()
 		return
@@ -1197,6 +1265,11 @@ func _spawn_car(data: Dictionary) -> void:
 	guide.set_script(load("res://route_guide.gd"))
 	add_child(guide)
 	guide.set("map_data", data)
+	guide.set("route_mode", str(choice.get("mode", "aleatorio")))
+	guide.set("start_point", choice.get("start", Vector2.ZERO))
+	guide.set("start_label", str(choice.get("start_label", "")))
+	guide.set("dest_point", choice.get("dest", Vector2.ZERO))
+	guide.set("dest_label", str(choice.get("dest_label", "")))
 	guide.call("setup", car, roads, road_height, self)
 	car.set("guide", guide)
 	player = car

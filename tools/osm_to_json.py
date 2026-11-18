@@ -103,6 +103,48 @@ def road_width(tags):
     return base
 
 
+def lane_count(tags):
+    n = parse_float(tags.get("lanes"))
+    if n and n >= 1:
+        return int(n)
+    hw = tags.get("highway", "")
+    oneway = tags.get("oneway") in ("yes", "1", "true") or tags.get("junction") == "roundabout"
+    if hw in ("primary", "trunk", "motorway"):
+        return 2 if oneway else 4
+    return 1 if oneway else 2
+
+
+def lanes_dir(tags, d):
+    """Faixas num sentido (forward = sentido do desenho da rua)."""
+    n = parse_float(tags.get("lanes:" + d))
+    if n and n >= 1:
+        return int(n)
+    total = lane_count(tags)
+    oneway = tags.get("oneway") in ("yes", "1", "true") or tags.get("junction") == "roundabout"
+    if oneway:
+        return total if d == "forward" else 0
+    return max(1, total // 2)
+
+
+# Pontos de interesse que servem de partida/destino (escolas de conducao primeiro).
+POI_KINDS = {
+    ("amenity", "driving_school"): "escola de condução",
+    ("shop", "supermarket"): "supermercado",
+    ("shop", "mall"): "centro comercial",
+    ("amenity", "fuel"): "bomba de gasolina",
+    ("amenity", "hospital"): "hospital",
+    ("railway", "station"): "estação",
+    ("amenity", "university"): "universidade",
+}
+
+
+def poi_kind(tags):
+    for (k, v), label in POI_KINDS.items():
+        if tags.get(k) == v and tags.get("name"):
+            return label
+    return None
+
+
 def monument_kind(tags, is_area):
     """column / statue_big / statue_small / bust / fountain, ou None (placas, etc.)."""
     name = tags.get("name", "").lower()
@@ -209,6 +251,7 @@ def convert(elements, water_elements, bbox):
     roads, paths, buildings, trams = [], [], [], []
     signals, crossings, stops, trees, places, monuments = [], [], [], [], [], []
     area_polys = {"square": [], "pedestrian": [], "park": []}
+    pois = []
 
     for el in elements:
         tags = el.get("tags", {})
@@ -227,6 +270,9 @@ def convert(elements, water_elements, bbox):
                     crossings.append(r2(p))
             if tags.get("natural") == "tree":
                 trees.append(r2(p))
+            pk = poi_kind(tags)
+            if pk:
+                pois.append({"name": tags["name"], "kind": pk, "pos": r2(p)})
             if tags.get("place") in ("square", "neighbourhood", "quarter", "suburb") and tags.get("name"):
                 places.append({"name": tags["name"], "kind": tags["place"], "pos": r2(p)})
             mk = monument_kind(tags, False)
@@ -240,6 +286,11 @@ def convert(elements, water_elements, bbox):
         pts = [proj(g["lat"], g["lon"]) for g in geom if g]
         closed = el.get("closed", len(pts) > 2 and geom and geom[0] == geom[-1])
 
+        pk = poi_kind(tags)
+        if pk and pts:
+            c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
+            if inside(c):
+                pois.append({"name": tags["name"], "kind": pk, "pos": r2(c)})
         hw = tags.get("highway", "")
         is_area = tags.get("area") == "yes"
         if el["type"] == "way" and hw in ROAD_WIDTHS and not is_area and len(pts) >= 2:
@@ -252,6 +303,11 @@ def convert(elements, water_elements, bbox):
                     "maxspeed": parse_speed(tags),
                     "surface": "sett" if tags.get("surface", "") in COBBLES else "asphalt",
                     "tram": False,
+                    "lanes": lane_count(tags),
+                    "lanes_fw": lanes_dir(tags, "forward"),
+                    "lanes_bw": lanes_dir(tags, "backward"),
+                    "turn_lanes": tags.get("turn:lanes", tags.get("turn:lanes:forward", "")),
+                    "roundabout": tags.get("junction") in ("roundabout", "circular"),
                     "points": [r2(q) for q in part],
                 })
             continue
@@ -359,7 +415,8 @@ def convert(elements, water_elements, bbox):
     # Nomes repetidos: fica so o primeiro
     seen = set()
     uniq = []
-    for pl in places:
+    # escolas de conducao e outros pontos de interesse ficam primeiro na lista
+    for pl in pois + places:
         if pl["name"].split(" ")[0] in ("Beco", "Pátio", "Rua", "Travessa", "Calçada", "Escadinhas"):
             continue
         if pl["name"] in seen:

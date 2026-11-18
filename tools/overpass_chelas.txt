@@ -1,0 +1,23 @@
+[out:json][timeout:180];
+(
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian)(_link)?$"](38.7380,-9.1300,38.7700,-9.0900);
+  way["building"](38.7380,-9.1300,38.7700,-9.0900);
+  way["railway"="tram"](38.7380,-9.1300,38.7700,-9.0900);
+  node["highway"~"^(traffic_signals|crossing|stop|give_way)$"](38.7380,-9.1300,38.7700,-9.0900);
+  node["natural"="tree"](38.7380,-9.1300,38.7700,-9.0900);
+  way["leisure"~"^(park|garden)$"](38.7380,-9.1300,38.7700,-9.0900);
+  way["landuse"~"^(grass|recreation_ground)$"](38.7380,-9.1300,38.7700,-9.0900);
+  way["place"="square"](38.7380,-9.1300,38.7700,-9.0900);
+  node["place"~"^(square|neighbourhood|quarter|suburb)$"](38.7380,-9.1300,38.7700,-9.0900);
+  nwr["amenity"~"^(driving_school|fuel|hospital|university)$"](38.7380,-9.1300,38.7700,-9.0900);
+  nwr["shop"~"^(supermarket|mall)$"](38.7380,-9.1300,38.7700,-9.0900);
+  nwr["railway"="station"](38.7380,-9.1300,38.7700,-9.0900);
+  nwr["historic"~"^(monument|memorial)$"](38.7380,-9.1300,38.7700,-9.0900);
+);
+out geom;
+(
+  way["natural"="coastline"](38.725,-9.145,38.785,-9.075);
+  rel["natural"="water"](38.725,-9.145,38.785,-9.075);
+  way["natural"="water"](38.725,-9.145,38.785,-9.075);
+);
+out geom(38.725,-9.145,38.785,-9.075);

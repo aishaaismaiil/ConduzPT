@@ -23,12 +23,15 @@ Godot e escolhe "substituir". Por isso:
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
   `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
-  `res://trams.gd`, `res://quality.gd`).
+  `res://trams.gd`, `res://quality.gd`, `res://menu.gd`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
 ## Ficheiros
 - `cidade.tscn` - cena principal: Node3D com `city_loader.gd`, `Json Path = res://lisboa.json`.
+- `menu.gd` - menu inicial: mapa (chelas.json / lisboa.json se existirem), partida (places, POIs
+  primeiro: escolas de conducao), modo (exame / ida_volta / aleatorio / livre) e destino. Chama
+  `city_loader.start_game(data, choice)`; `load_map(path)` le e guarda o JSON.
 - `city_loader.gd` - le o JSON; cidade em BLOCOS de 160 m (camadas `_st(camada, ponto)` ->
   uma malha por bloco, grupos "chunk"/"chunk_far" com visibility_range; rasos sem sombra).
   Ruas com UV (UV.x -1..1 de berma a berma, UV.y metros) para marcas de pneus/valetas; lancis;
@@ -54,6 +57,10 @@ Godot e escolhe "substituir". Por isso:
   instrucoes, voz (TTS, so se a opcao do projeto estiver ligada), HUD, pontos e multas, pisca nas
   curvas, limite por rua (`maxspeed`), multas por excesso de velocidade e sentido proibido,
   recalculo se sair do percurso. Recebe `map_data` (JSON inteiro). Teclas P e T.
+  Modos: exame (partida -> rotunda mais perto -> Continente/supermercado -> partida), ida_volta,
+  aleatorio, livre. `_build_steps`: rotundas ("saia na N.a saida", exit com pisca a direita, dicas
+  de faixa interior), "mude para a faixa da esquerda/direita" (edge_lanes >= 2) com verificacao
+  da faixa (`_in_lane`), dica de 2.a mudanca nas rotundas; pisca aceite se ligado perto (blink_ok).
 - `traffic.gd` - carros IA (AnimatableBody3D) que seguem o grafo, pela direita, travam se houver
   alguem a frente, param nos semaforos vermelhos e no STOP.
 - `traffic_lights.gd` - semaforos (posicoes reais do OSM; sem dados, cruzamentos com 4+ ruas),
@@ -64,8 +71,10 @@ Godot e escolhe "substituir". Por isso:
   Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
 - `lisboa.json` / `exemplo.json` - dados. `tools/osm_to_json.py` converte Overpass JSON (ou OSM XML)
-  em JSON (x = este, z = sul; norte = -Z), com roads (maxspeed, surface), paths, buildings (color),
-  trams, signals, crossings, stops, trees, places, monuments, areas e water (triangulos, via
+  em JSON (x = este, z = sul; norte = -Z), com roads (maxspeed, surface, lanes, lanes_fw, lanes_bw,
+  turn_lanes, roundabout), paths, buildings (color),
+  trams, signals, crossings, stops, trees, places (POIs primeiro: escola de conducao, supermercado,
+  centro comercial...), monuments, areas e water (triangulos, via
   shapely). Pergunta Overpass em `tools/overpass_lisboa.txt`. O overpass-api.de recusa ligacoes
   deste ambiente (reset no TLS): a utilizadora descarrega no browser e carrega no GitHub.
   Dados (c) OpenStreetMap contributors (ODbL).
@@ -104,6 +113,12 @@ Godot e escolhe "substituir". Por isso:
 - Objetivo do jogo (opiniao do Reddit): ATS/BeamNG nao fazem cumprir regras; o ConduzPT deve
   ser o simulador que faz cumprir o Codigo da Estrada em ruas reais (multas, pontos).
 - Voz do instrutor: so funciona se o macOS tiver voz portuguesa instalada (ela nao tem espaco).
+
+- PEDIDO ATUAL: zona de Chelas (escola de conducao/exames, rotunda perto do Continente com varias
+  faixas). Pergunta em `tools/overpass_chelas.txt` (bbox 38.7380,-9.1300,38.7700,-9.0900); ela
+  descarrega no browser (overpass.private.coffee) e carrega no GitHub; converter com
+  `--bbox 38.7380,-9.1300,38.7700,-9.0900` para `chelas.json` (o menu deteta-o).
+- Ela quer realismo "como os olhos": pessoas realistas e maos exigem modelos (Mixamo/Sketchfab).
 
 ## Proximos passos (ideias, por ordem)
 2. Percursos fixos com nome (ex.: Rossio -> Praca do Comercio): exige descarregar area maior

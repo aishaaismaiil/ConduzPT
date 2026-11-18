@@ -718,8 +718,10 @@ func _physics_process(delta: float) -> void:
 	_suspension(delta)
 	_check_rules(delta, up)
 
-	var extra := 8.0 if driver_view else 16.0
-	cam.fov = lerpf(cam.fov, 72.0 + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
+	# Campo de visao parecido com o dos olhos (dentro do carro) e mais largo na camara de fora
+	var base_fov := 62.0 if driver_view else 72.0
+	var extra := 5.0 if driver_view else 14.0
+	cam.fov = lerpf(cam.fov, base_fov + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
 
 
 ## Carrocaria a inclinar: mergulha ao travar, levanta ao acelerar, inclina nas curvas.
