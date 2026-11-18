@@ -36,6 +36,8 @@ const GRIP: float = 7.2
 @export var wheelbase: float = 2.8
 
 var guide: Node                 # o instrutor (posto pelo city_loader): diz o piso da rua
+var terrain = null              # alturas reais (terrain.gd); sem isso, o chao e plano
+var slope: float = 0.0          # inclinacao da estrada (radianos; positivo = a subir)
 var speed: float = 0.0          # m/s, positivo = para a frente
 var crashes: int = 0
 var penalty: int = 0            # pontos perdidos por infracoes (o instrutor le isto)
@@ -633,7 +635,9 @@ func _physics_process(delta: float) -> void:
 		var max_acc: float = GEAR_ACCEL[idx]
 		var wheel_rpm := speed * dir_sign / ratio * 1000.0
 		var low_gear := g_eff == 1 or g_eff == -1 or not manual
-		if manual and not low_gear and wheel_rpm < STALL_RPM:
+		if manual and wheel_rpm < -120.0:
+			_stall("O carro descaiu para trás (numa subida, use o travão de mão para arrancar).")
+		elif manual and not low_gear and wheel_rpm < STALL_RPM:
 			_stall("Mudança demasiado alta para esta velocidade.")
 		elif manual and wheel_rpm < 250.0 and (handbrake or brake > 0.5) and throttle < 0.5:
 			_stall("Parou sem carregar na embraiagem (Shift).")
@@ -665,8 +669,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		rpm = move_toward(rpm, 0.0, 3000.0 * delta)
 
-	# ---- velocidade: motor, atrito (mais nos paralelepipedos), ar, travoes
+	# ---- velocidade: motor, gravidade nas subidas/descidas, atrito, ar, travoes
 	speed += accel * delta
+	speed -= 9.81 * sin(slope) * delta
 	var resist := (0.16 if on_cobbles else 0.12) + 0.00045 * speed * speed
 	var brake_dec := brake * 7.5 + (3.5 if handbrake else 0.0)
 	speed = move_toward(speed, 0.0, (resist + brake_dec) * delta)
@@ -713,7 +718,7 @@ func _physics_process(delta: float) -> void:
 	var real_speed := get_real_velocity().dot(forward)
 	if absf(real_speed) < absf(speed):
 		speed = real_speed
-	position.y = ground_y
+	_follow_ground()
 
 	_suspension(delta)
 	_check_rules(delta, up)
@@ -722,6 +727,27 @@ func _physics_process(delta: float) -> void:
 	var base_fov := 62.0 if driver_view else 72.0
 	var extra := 5.0 if driver_view else 14.0
 	cam.fov = lerpf(cam.fov, base_fov + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
+
+
+## Segue o relevo: altura do chao e inclinacao (frente/tras e lados) a partir das alturas reais.
+func _follow_ground() -> void:
+	if terrain == null or not bool(terrain.get("ok")):
+		position.y = ground_y
+		slope = 0.0
+		return
+	var yaw := rotation.y
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var rgt := Vector2(-fwd.y, fwd.x)
+	var p := Vector2(position.x, position.z)
+	var hf: float = terrain.h2(p + fwd * 1.4)
+	var hb: float = terrain.h2(p - fwd * 1.4)
+	var hr: float = terrain.h2(p + rgt * 0.8)
+	var hl: float = terrain.h2(p - rgt * 0.8)
+	slope = atan2(hf - hb, 2.8)
+	var side := atan2(hr - hl, 1.6)
+	position.y = (hf + hb) / 2.0 + ground_y
+	rotation.x = slope
+	rotation.z = side
 
 
 ## Carrocaria a inclinar: mergulha ao travar, levanta ao acelerar, inclina nas curvas.

@@ -23,7 +23,8 @@ Godot e escolhe "substituir". Por isso:
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
   `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
-  `res://trams.gd`, `res://quality.gd`, `res://menu.gd`, `res://chelas.json`).
+  `res://trams.gd`, `res://quality.gd`, `res://menu.gd`, `res://chelas.json`, `res://terrain.gd`,
+  `res://chelas_alturas.bin`, `res://lisboa_alturas.bin`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
@@ -67,6 +68,15 @@ Godot e escolhe "substituir". Por isso:
   2 fases, linhas de paragem, sinais STOP/cedencia; multas a jogadora (vermelho, STOP).
   `stop_distance(de, para, falta, ja_parou)` para o transito.
 - `minimap.gd` - mini-mapa.
+- `terrain.gd` - RELEVO REAL: le `<mapa>_alturas.bin` (float32, grelha de 5 m, info em
+  `data["terrain"]`: file, x0, z0, step, nx, nz) e da `h(x, z)` / `h2(Vector2)`. Feito por
+  `tools/alturas.py mapa.json 5` (terrain tiles da Amazon/SRTM, host elevation-tiles-prod...
+  permitido). TUDO usa `altura = ter.h(x,z) + offset`: city_loader (`_ribbon` parte trocos em 8 m,
+  `_tri_sub` divide triangulos, chao em grelha de 10 m por blocos, edificios com base no ponto mais
+  baixo - 1 m e UV.x = chao para o shader contar andares), car.gd (`_follow_ground`: altura,
+  inclinacao, gravidade nas subidas, descai sem travao de mao e o motor vai abaixo), traffic.gd,
+  trams.gd, traffic_lights.gd, street_signs.gd, route_guide.gd (linha amarela, marcador, T).
+  Terrain3D 1.0.2 esta instalado no projeto dela mas ainda NAO e usado (ideia para o PC fixo).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
@@ -101,7 +111,7 @@ Godot e escolhe "substituir". Por isso:
   `--bbox 38.7040,-9.1480,38.7180,-9.1270`): 1.8 x 1.5 km (Baixa, Chiado, Rossio, Restauradores,
   Martim Moniz, Alfama, Cais do Sodre, Tejo), 962 ruas, 5173 edificios, 127 semaforos,
   349 passadeiras, 1356 arvores, 61 lugares, 58 monumentos (coluna, estatua grande/pequena,
-  busto, chafariz; placas ignoradas). O terreno e plano (Lisboa tem colinas: ideia futura).
+  busto, chafariz; placas ignoradas). Relevo real: 0-96 m (Castelo).
 - Mapa maior = mais pesado: grelhas espaciais para candeeiros/passadeiras, mini-mapa so desenha
   ruas perto, placas de nome no maximo 1 por rua a cada 120 m.
 - Transito corrigido (era `sync_to_physics = true` no AnimatableBody3D, que prendia os carros

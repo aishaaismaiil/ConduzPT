@@ -21,6 +21,7 @@ var edge_limit: Dictionary = {}   # Vector2i(a, b) -> limite de velocidade (km/h
 var map_data: Dictionary = {}     # o JSON completo (lugares, semaforos, ...), posto pelo city_loader
 var places: Array = []            # lugares com nome reais (pracas, bairros)
 var lights: Node3D
+var terrain = null               # alturas reais (posto pelo city_loader)
 var trams: Node = null           # eletricos (postos pelo city_loader)
 var edge_surface: Dictionary = {} # Vector2i(a, b) -> "asphalt" ou "sett"
 var cur_surface: String = "asphalt"
@@ -497,6 +498,13 @@ func _new_route() -> void:
 		_say("Novo percurso. Siga as instruções.")
 
 
+## Altura do terreno (colinas) num ponto; 0 se o mapa for plano.
+func _gh(p: Vector2) -> float:
+	if terrain != null and bool(terrain.get("ok")):
+		return float(terrain.h2(p))
+	return 0.0
+
+
 func _draw_route(path: PackedInt64Array) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -509,12 +517,16 @@ func _draw_route(path: PackedInt64Array) -> void:
 		if dir.length() < 0.01:
 			continue
 		var n := Vector2(-dir.y, dir.x).normalized() * half
-		var p1 := Vector3(a.x + n.x, y, a.y + n.y)
-		var p2 := Vector3(a.x - n.x, y, a.y - n.y)
-		var p3 := Vector3(b.x - n.x, y, b.y - n.y)
-		var p4 := Vector3(b.x + n.x, y, b.y + n.y)
-		for v in [p1, p2, p3, p1, p3, p4]:
-			st.add_vertex(v)
+		var parts := maxi(1, int(ceil(dir.length() / 8.0)))
+		for k in range(parts):
+			var qa := a.lerp(b, float(k) / float(parts))
+			var qb := a.lerp(b, float(k + 1) / float(parts))
+			var p1 := Vector3(qa.x + n.x, y + _gh(qa + n), qa.y + n.y)
+			var p2 := Vector3(qa.x - n.x, y + _gh(qa - n), qa.y - n.y)
+			var p3 := Vector3(qb.x - n.x, y + _gh(qb - n), qb.y - n.y)
+			var p4 := Vector3(qb.x + n.x, y + _gh(qb + n), qb.y + n.y)
+			for v in [p1, p2, p3, p1, p3, p4]:
+				st.add_vertex(v)
 	st.generate_normals()
 	route_mesh = MeshInstance3D.new()
 	route_mesh.mesh = st.commit()
@@ -533,7 +545,7 @@ func _make_marker(pos: Vector2) -> void:
 	cyl.bottom_radius = 2.5
 	cyl.height = 60.0
 	marker.mesh = cyl
-	marker.position = Vector3(pos.x, 30.0, pos.y)
+	marker.position = Vector3(pos.x, 30.0 + _gh(pos), pos.y)
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(1.0, 0.85, 0.1, 0.45)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -566,7 +578,7 @@ func _reset_car() -> void:
 			best_d = d
 			best_q = q
 			best_dir = (b - a).normalized()
-	car.call("place_at", Vector3(best_q.x, road_height, best_q.y), atan2(-best_dir.x, -best_dir.y))
+	car.call("place_at", Vector3(best_q.x, road_height + _gh(best_q), best_q.y), atan2(-best_dir.x, -best_dir.y))
 
 
 # ---------------------------------------------------------------- jogo

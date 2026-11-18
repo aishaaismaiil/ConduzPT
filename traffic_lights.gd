@@ -173,15 +173,15 @@ func _add_head(from: int, to: int, kind: String, ci: int, phase: int, stop: Vect
 	var b := stop + right * (half - 0.3)
 	var y: float = guide.road_height + 0.055
 	var t := dir * 0.25
-	for v in [Vector3(a.x - t.x, y, a.y - t.y), Vector3(b.x - t.x, y, b.y - t.y), Vector3(b.x + t.x, y, b.y + t.y),
-			Vector3(a.x - t.x, y, a.y - t.y), Vector3(b.x + t.x, y, b.y + t.y), Vector3(a.x + t.x, y, a.y + t.y)]:
-		stop_lines.add_vertex(v)
+	for q in [a - t, b - t, b + t, a - t, b + t, a + t]:
+		var q2: Vector2 = q
+		stop_lines.add_vertex(Vector3(q2.x, y + _gh(q2), q2.y))
 	n_stop_lines += 1
 
 	# O poste fica do lado direito, virado para quem chega.
 	var pp := stop + right * (half + 0.7)
 	var root := Node3D.new()
-	root.position = Vector3(pp.x, guide.road_height, pp.y)
+	root.position = Vector3(pp.x, guide.road_height + _gh(pp), pp.y)
 	root.rotation.y = atan2(-dir.x, -dir.y)   # a frente (-Z) aponta para quem chega
 	root.rotation.y += PI
 	add_child(root)
@@ -239,6 +239,14 @@ func _add_head(from: int, to: int, kind: String, ci: int, phase: int, stop: Vect
 			inner.material_override = white
 			inner.transform = plate.transform
 			root.add_child(inner)
+
+
+## Altura do terreno (colinas) num ponto; 0 se o mapa for plano.
+func _gh(p: Vector2) -> float:
+	var ter = guide.get("terrain")
+	if ter != null and bool(ter.get("ok")):
+		return float(ter.h2(p))
+	return 0.0
 
 
 func _commit_stop_lines() -> void:

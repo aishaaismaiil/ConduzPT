@@ -10,6 +10,7 @@ extends Node3D
 const TEXT_RANGE: float = 85.0
 
 var road_height: float = 0.3
+var ter = null   # alturas reais (posto pelo city_loader)
 var pole_t: Array[Transform3D] = []
 var black_t: Array[Transform3D] = []
 var white_t: Array[Transform3D] = []
@@ -101,6 +102,13 @@ func _dir_from(pts: Array, from_end: bool) -> Vector2:
 	return Vector2(0.0, -1.0)
 
 
+## Altura do terreno (colinas) num ponto; 0 se o mapa for plano.
+func _gh(p: Vector2) -> float:
+	if ter != null and bool(ter.get("ok")):
+		return float(ter.h2(p))
+	return 0.0
+
+
 ## Lado direito de quem segue na direcao u (x = este, z = sul).
 func _right(u: Vector2) -> Vector2:
 	return Vector2(-u.y, u.x)
@@ -116,12 +124,12 @@ func _face_basis(face: Vector2) -> Basis:
 
 func _pole(pos: Vector2, height: float) -> void:
 	var b := Basis().scaled(Vector3(0.045, height, 0.045))
-	pole_t.append(Transform3D(b, Vector3(pos.x, road_height - 0.1 + height / 2.0, pos.y)))
+	pole_t.append(Transform3D(b, Vector3(pos.x, _gh(pos) + road_height - 0.1 + height / 2.0, pos.y)))
 
 
 func _name_plate(pos: Vector2, face: Vector2, nm: String) -> void:
 	var w := clampf(float(nm.length()) * 0.1 + 0.4, 1.2, 4.2)
-	var y := road_height + 2.7
+	var y := _gh(pos) + road_height + 2.7
 	_pole(pos, 2.7)
 	var fb := _face_basis(face)
 	black_t.append(Transform3D(fb * Basis().scaled(Vector3(w + 0.1, 0.05, 0.55)), Vector3(pos.x, y, pos.y)))
@@ -148,7 +156,7 @@ func _name_plate(pos: Vector2, face: Vector2, nm: String) -> void:
 
 
 func _round_sign(pos: Vector2, face: Vector2, kind: String) -> void:
-	var y := road_height + 2.3
+	var y := _gh(pos) + road_height + 2.3
 	_pole(pos, 2.3)
 	var fb := _face_basis(face)
 	var c := Vector3(pos.x, y, pos.y)

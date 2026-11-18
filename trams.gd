@@ -9,6 +9,7 @@ const CarMesh := preload("res://car_mesh.gd")
 const CRUISE: float = 7.0   # m/s (~25 km/h)
 
 var player: Node3D
+var ter = null              # alturas reais (posto pelo city_loader)
 var height: float = 0.3
 var pos_of: Array[Vector2] = []
 var key_to_id: Dictionary = {}
@@ -89,7 +90,12 @@ func _place(t: Dictionary, delta: float) -> void:
 	if delta > 0.0:
 		yaw = lerp_angle(float(t["yaw"]), target_yaw, clampf(delta * 3.0, 0.0, 1.0))
 	var body: Node3D = t["body"]
-	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, height, pos.y))
+	var gy := 0.0
+	var pitch := 0.0
+	if ter != null and bool(ter.get("ok")):
+		gy = ter.h2(pos)
+		pitch = atan2(float(ter.h2(pos + f * 3.0)) - float(ter.h2(pos - f * 3.0)), 6.0)
+	body.global_transform = Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), Vector3(pos.x, gy + height, pos.y))
 	t["pos"] = pos
 	t["dir"] = f
 	t["yaw"] = yaw

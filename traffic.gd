@@ -135,7 +135,13 @@ func _place(c: Dictionary, delta: float) -> void:
 	if delta > 0.0:
 		yaw = lerp_angle(float(c["yaw"]), target_yaw, clampf(delta * 8.0, 0.0, 1.0))
 	var body: Node3D = c["body"]
-	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, guide.road_height, pos.y))
+	var gy := 0.0
+	var pitch := 0.0
+	var ter = guide.get("terrain")
+	if ter != null and bool(ter.get("ok")):
+		gy = ter.h2(pos)
+		pitch = atan2(float(ter.h2(pos + f * 2.0)) - float(ter.h2(pos - f * 2.0)), 4.0)
+	body.global_transform = Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), Vector3(pos.x, gy + guide.road_height, pos.y))
 	c["pos"] = pos
 	c["dir"] = f
 	c["yaw"] = yaw
