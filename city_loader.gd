@@ -483,10 +483,25 @@ func _add_light_and_environment() -> void:
 	add_child(world_env)
 
 
+var _bgrid: Dictionary = {}       # grelha de 40 m -> indices dos edificios (para ser rapido)
+var _bgrid_boxes: Array = []
+
+
 func _inside_building(pos: Vector2, polys: Array, boxes: Array) -> bool:
-	for i in range(boxes.size()):
-		var r: Rect2 = boxes[i]
-		if r.has_point(pos) and Geometry2D.is_point_in_polygon(pos, polys[i]):
+	if not is_same(_bgrid_boxes, boxes):
+		_bgrid.clear()
+		_bgrid_boxes = boxes
+		for i in range(boxes.size()):
+			var r: Rect2 = boxes[i]
+			for gx in range(floori(r.position.x / 40.0), floori(r.end.x / 40.0) + 1):
+				for gz in range(floori(r.position.y / 40.0), floori(r.end.y / 40.0) + 1):
+					var key := Vector2i(gx, gz)
+					if not _bgrid.has(key):
+						_bgrid[key] = []
+					_bgrid[key].append(i)
+	for i in _bgrid.get(Vector2i(floori(pos.x / 40.0), floori(pos.y / 40.0)), []):
+		var r: Rect2 = boxes[int(i)]
+		if r.has_point(pos) and Geometry2D.is_point_in_polygon(pos, polys[int(i)]):
 			return true
 	return false
 
@@ -653,7 +668,9 @@ func _add_trams(trams: Array) -> void:
 	add_child(mi)
 
 
-## Monumentos e fontes (posicoes reais): pedestal, coluna e estatua simples.
+## Monumentos e fontes (posicoes reais), com o tamanho de cada tipo:
+## coluna/obelisco (ex.: D. Pedro IV no Rossio), estatua grande (ex.: D. Jose I),
+## estatua de tamanho real (ex.: Fernando Pessoa), busto e chafariz.
 func _add_monuments(mons: Array) -> void:
 	var stone := _make_material(Color(0.86, 0.84, 0.78))
 	var bronze := _make_material(Color(0.25, 0.30, 0.26))
@@ -661,23 +678,32 @@ func _add_monuments(mons: Array) -> void:
 	var water := _make_material(Color(0.25, 0.45, 0.55))
 	for mo in mons:
 		var p := Vector3(float(mo["pos"][0]), road_height - 0.1, float(mo["pos"][1]))
-		var nm := str(mo["name"]).to_lower()
-		if str(mo["kind"]) == "fountain":
-			_prim(_cyl_mesh(4.0, 0.7), p + Vector3(0.0, 0.35, 0.0), stone)
-			_prim(_cyl_mesh(3.6, 0.1), p + Vector3(0.0, 0.66, 0.0), water)
-			_prim(_cyl_mesh(0.5, 3.0), p + Vector3(0.0, 1.5, 0.0), stone)
-			continue
+		var kind := str(mo["kind"])
 		var h: float = float(mo.get("height", 0.0))
-		var tall := nm.contains("coluna") or nm.contains("pedro iv") or h > 15.0
-		if h <= 0.0:
-			h = 24.0 if tall else 9.0
-		_prim(_box_mesh(Vector3(4.0, 3.0, 4.0)), p + Vector3(0.0, 1.5, 0.0), stone)
-		if tall:
-			_prim(_cyl_mesh(0.9, h - 5.0), p + Vector3(0.0, 3.0 + (h - 5.0) / 2.0, 0.0), stone)
-			_prim(_box_mesh(Vector3(0.9, 2.0, 0.9)), p + Vector3(0.0, h - 1.0, 0.0), bronze)
-		else:
-			_prim(_box_mesh(Vector3(2.6, h - 6.0, 2.6)), p + Vector3(0.0, 3.0 + (h - 6.0) / 2.0, 0.0), stone)
-			_prim(_box_mesh(Vector3(1.4, 3.0, 2.6)), p + Vector3(0.0, h - 1.5, 0.0), bronze)
+		match kind:
+			"fountain":
+				_prim(_cyl_mesh(3.5, 0.7), p + Vector3(0.0, 0.35, 0.0), stone)
+				_prim(_cyl_mesh(3.1, 0.1), p + Vector3(0.0, 0.66, 0.0), water)
+				_prim(_cyl_mesh(0.5, 2.6), p + Vector3(0.0, 1.3, 0.0), stone)
+				_prim(_cyl_mesh(1.2, 0.3), p + Vector3(0.0, 2.6, 0.0), stone)
+			"column":
+				if h <= 0.0:
+					h = 27.0
+				_prim(_box_mesh(Vector3(5.0, 4.0, 5.0)), p + Vector3(0.0, 2.0, 0.0), stone)
+				_prim(_cyl_mesh(1.0, h - 7.0), p + Vector3(0.0, 4.0 + (h - 7.0) / 2.0, 0.0), stone)
+				_prim(_box_mesh(Vector3(1.0, 3.0, 1.0)), p + Vector3(0.0, h - 1.5, 0.0), bronze)
+			"statue_big":
+				if h <= 0.0:
+					h = 12.0
+				_prim(_box_mesh(Vector3(6.0, 2.0, 8.0)), p + Vector3(0.0, 1.0, 0.0), stone)
+				_prim(_box_mesh(Vector3(3.5, h - 6.0, 5.0)), p + Vector3(0.0, 2.0 + (h - 6.0) / 2.0, 0.0), stone)
+				_prim(_box_mesh(Vector3(1.6, 4.0, 3.6)), p + Vector3(0.0, h - 2.0, 0.0), bronze)
+			"bust":
+				_prim(_box_mesh(Vector3(0.7, 1.6, 0.7)), p + Vector3(0.0, 0.8, 0.0), stone)
+				_prim(_box_mesh(Vector3(0.5, 0.7, 0.4)), p + Vector3(0.0, 1.95, 0.0), bronze)
+			_:
+				_prim(_box_mesh(Vector3(1.2, 1.2, 1.2)), p + Vector3(0.0, 0.6, 0.0), stone)
+				_prim(_box_mesh(Vector3(0.6, 1.8, 0.4)), p + Vector3(0.0, 2.1, 0.0), bronze)
 	if not mons.is_empty():
 		print("Monumentos: ", mons.size())
 

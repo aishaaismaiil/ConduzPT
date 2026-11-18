@@ -4,6 +4,19 @@ extends Control
 
 var guide: Node
 var radius_m: float = 220.0
+var road_info: Array = []   # por rua: Vector3(centro x, centro z, raio)
+
+
+func _cache_roads() -> void:
+	road_info.clear()
+	for road in guide.roads:
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for p in road["points"]:
+			lo = Vector2(minf(lo.x, float(p[0])), minf(lo.y, float(p[1])))
+			hi = Vector2(maxf(hi.x, float(p[0])), maxf(hi.y, float(p[1])))
+		var c := (lo + hi) / 2.0
+		road_info.append(Vector3(c.x, c.y, (hi - lo).length() / 2.0))
 
 
 func _draw() -> void:
@@ -19,7 +32,13 @@ func _draw() -> void:
 	var r := Vector2(-f.y, f.x)              # direita do carro
 	var cp := Vector2(guide.car.position.x, guide.car.position.z)
 
-	for road in guide.roads:
+	if road_info.size() != guide.roads.size():
+		_cache_roads()
+	for ri in range(guide.roads.size()):
+		var info: Vector3 = road_info[ri]
+		if Vector2(info.x, info.y).distance_to(cp) > radius_m * 1.5 + info.z:
+			continue   # rua longe: nao se ve no mini-mapa
+		var road: Dictionary = guide.roads[ri]
 		var pts := PackedVector2Array()
 		for p in road["points"]:
 			var o := Vector2(p[0], p[1]) - cp

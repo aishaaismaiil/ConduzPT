@@ -67,12 +67,17 @@ Godot e escolhe "substituir". Por isso:
 - Verificar sempre que `git diff` nao inclui ficheiros que ela nao devia receber.
 
 ## Estado e problemas conhecidos
-- Funciona: cidade de Lisboa (Baixa, 130 ruas, 657 edificios), carro, colisoes, instrutor,
-  mini-mapa, pontos, arvores, ceu.
+- `lisboa.json` NOVO (export.json que ela carregou em `main`, convertido com
+  `--bbox 38.7040,-9.1480,38.7180,-9.1270`): 1.8 x 1.5 km (Baixa, Chiado, Rossio, Restauradores,
+  Martim Moniz, Alfama, Cais do Sodre, Tejo), 962 ruas, 5173 edificios, 127 semaforos,
+  349 passadeiras, 1356 arvores, 61 lugares, 58 monumentos (coluna, estatua grande/pequena,
+  busto, chafariz; placas ignoradas). O terreno e plano (Lisboa tem colinas: ideia futura).
+- Mapa maior = mais pesado: grelhas espaciais para candeeiros/passadeiras, mini-mapa so desenha
+  ruas perto, placas de nome no maximo 1 por rua a cada 120 m.
 - Transito corrigido (era `sync_to_physics = true` no AnimatableBody3D, que prendia os carros
   na origem). `traffic.gd` ainda escreve diagnostico "[transito] ..." de 3 em 3 s.
 - A conducao realista, os graficos novos, as placas, semaforos e multas ainda nao foram
-  confirmados pela utilizadora. O `lisboa.json` ainda e o antigo (Baixa pequena, sem rio).
+  confirmados pela utilizadora (o 1.o erro, `sqrtf`, ja foi corrigido).
 - Correr o Godot aqui (binario descarregado) foi bloqueado pelas regras da sessao: nao insistir.
 - Objetivo do jogo (opiniao do Reddit): ATS/BeamNG nao fazem cumprir regras; o ConduzPT deve
   ser o simulador que faz cumprir o Codigo da Estrada em ruas reais (multas, pontos).

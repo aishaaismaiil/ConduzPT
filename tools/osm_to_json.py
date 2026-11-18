@@ -103,6 +103,28 @@ def road_width(tags):
     return base
 
 
+def monument_kind(tags, is_area):
+    """column / statue_big / statue_small / bust / fountain, ou None (placas, etc.)."""
+    name = tags.get("name", "").lower()
+    if tags.get("amenity") == "fountain":
+        return "fountain" if (is_area or tags.get("name")) else None
+    hist = tags.get("historic", "")
+    if hist not in ("monument", "memorial"):
+        return None
+    mem = tags.get("memorial", "")
+    if "arco" in name:
+        return None
+    if "obelisk" in mem or "column" in mem or "pedro iv" in name:
+        return "column"
+    if "plaque" in mem or "inscription" == mem or "stele" in mem or mem in ("", "memorial") and hist == "memorial":
+        return None
+    if "bust" in mem:
+        return "bust"
+    if hist == "monument" or is_area:
+        return "statue_big"
+    return "statue_small"
+
+
 # ------------------------------------------------------------------ leitura
 
 def load_elements(path):
@@ -207,8 +229,9 @@ def convert(elements, water_elements, bbox):
                 trees.append(r2(p))
             if tags.get("place") in ("square", "neighbourhood", "quarter", "suburb") and tags.get("name"):
                 places.append({"name": tags["name"], "kind": tags["place"], "pos": r2(p)})
-            if tags.get("historic") in ("monument", "memorial") or tags.get("amenity") == "fountain":
-                monuments.append({"name": tags.get("name", ""), "kind": "fountain" if tags.get("amenity") == "fountain" else "monument",
+            mk = monument_kind(tags, False)
+            if mk:
+                monuments.append({"name": tags.get("name", ""), "kind": mk,
                                   "height": parse_float(tags.get("height"), 0.0), "pos": r2(p)})
             continue
         if el["type"] not in ("way", "relation"):
@@ -240,6 +263,13 @@ def convert(elements, water_elements, bbox):
         if tags.get("railway") == "tram" and len(pts) >= 2:
             for part in clip_line(pts):
                 trams.append([r2(q) for q in part])
+            continue
+        mk = monument_kind(tags, True)
+        if mk and el["type"] == "way" and pts:
+            c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
+            if inside(c):
+                monuments.append({"name": tags.get("name", ""), "kind": mk,
+                                  "height": parse_float(tags.get("height"), 0.0), "pos": r2(c)})
             continue
         if ("building" in tags or "building:part" in tags) and el["type"] == "way" and closed and len(pts) >= 4:
             c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
@@ -277,11 +307,6 @@ def convert(elements, water_elements, bbox):
             if tags.get("name") and rings and kind == "square":
                 c = rings[0].representative_point()
                 places.append({"name": tags["name"], "kind": "square", "pos": r2((c.x, c.y))})
-        if tags.get("historic") in ("monument", "memorial") and el["type"] == "way" and pts:
-            c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
-            if inside(c):
-                monuments.append({"name": tags.get("name", ""), "kind": "monument",
-                                  "height": parse_float(tags.get("height"), 0.0), "pos": r2(c)})
 
     # Agua (rio Tejo): linhas de costa / margens -> poligono recortado a caixa.
     water_tris = []
@@ -335,6 +360,8 @@ def convert(elements, water_elements, bbox):
     seen = set()
     uniq = []
     for pl in places:
+        if pl["name"].split(" ")[0] in ("Beco", "Pátio", "Rua", "Travessa", "Calçada", "Escadinhas"):
+            continue
         if pl["name"] in seen:
             continue
         seen.add(pl["name"])

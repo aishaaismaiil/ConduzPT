@@ -16,6 +16,7 @@ var white_t: Array[Transform3D] = []
 var red_disk_t: Array[Transform3D] = []
 var white_disk_t: Array[Transform3D] = []
 var bar_t: Array[Transform3D] = []
+var plates_by_name: Dictionary = {}   # nome -> posicoes de placas ja postas
 
 
 func build(roads: Array, h: float) -> void:
@@ -40,12 +41,26 @@ func build(roads: Array, h: float) -> void:
 		var u_start := _dir_from(pts, false)   # sentido da rua, no inicio
 		var u_end := _dir_from(pts, true)      # sentido da rua, no fim
 
-		# Placas com o nome da rua (viradas para quem circula na rua)
+		# Placas com o nome da rua (viradas para quem circula na rua).
+		# No maximo uma por rua a cada 120 m (poupa a placa grafica).
 		if nm != "":
-			_name_plate(a0 + u_start * 6.0 + _right(u_start) * (half + 1.0), u_start, nm)
+			var spots_here: Array = [[a0 + u_start * 6.0 + _right(u_start) * (half + 1.0), u_start]]
 			if length > 60.0:
-				_name_plate(b0 - u_end * 6.0 - _right(u_end) * (half + 1.0), u_end, nm)
-			n_names += 1
+				spots_here.append([b0 - u_end * 6.0 - _right(u_end) * (half + 1.0), u_end])
+			for sp in spots_here:
+				var spos: Vector2 = sp[0]
+				var used: Array = plates_by_name.get(nm, [])
+				var too_close := false
+				for q in used:
+					if spos.distance_to(q) < 120.0:
+						too_close = true
+						break
+				if too_close:
+					continue
+				used.append(spos)
+				plates_by_name[nm] = used
+				_name_plate(spos, sp[1], nm)
+				n_names += 1
 
 		# Sentido proibido: para quem tentasse entrar pelo fim da rua
 		if oneway:
@@ -68,7 +83,7 @@ func build(roads: Array, h: float) -> void:
 	_multimesh(_cyl(1.0, 1.0), _mat(Color(0.8, 0.06, 0.06), 0.0), red_disk_t)
 	_multimesh(_cyl(1.0, 1.0), _mat(Color(0.97, 0.97, 0.97), 0.0), white_disk_t)
 	_multimesh(_box(), _mat(Color(0.97, 0.97, 0.97), 0.0), bar_t)
-	print("Placas: ", n_names, " ruas com nome, ", n_no_entry, " sentidos proibidos, ", n_limit, " limites de velocidade")
+	print("Placas: ", n_names, " placas com nomes de ruas, ", n_no_entry, " sentidos proibidos, ", n_limit, " limites de velocidade")
 
 
 # ---------------------------------------------------------------- ajudas
