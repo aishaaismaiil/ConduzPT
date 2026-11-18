@@ -1,0 +1,405 @@
+extends CanvasLayer
+## Instrutor do ConduzPT (prototipo): escolhe um destino, calcula o percurso
+## pelas ruas reais, da instrucoes no ecra (e por voz, se houver voz
+## portuguesa no sistema), conta pontos e recalcula se te perderes.
+## Teclas: R = novo percurso, T = repor o carro no percurso.
+
+var car: Node3D
+var world: Node3D
+var roads: Array = []
+var road_height: float = 0.3
+
+var astar := AStar2D.new()
+var key_to_id: Dictionary = {}
+var id_to_pos: Array[Vector2] = []
+var adj: Dictionary = {}          # id -> Dictionary(vizinho -> true)
+var out: Dictionary = {}          # id -> Dictionary(vizinhos para onde se pode seguir)
+var edge_name: Dictionary = {}    # Vector2i(a, b) -> nome da rua
+
+var steps: Array = []
+var step_i: int = 0
+var said_far: bool = false
+var said_near: bool = false
+var arrived_timer: float = 0.0
+var r_was_down: bool = false
+var t_was_down: bool = false
+var voice: String = ""
+
+var route_ids: PackedInt64Array = PackedInt64Array()
+var route_pts: PackedVector2Array = PackedVector2Array()
+var route_len: float = 0.0
+var dest_pos: Vector2 = Vector2.ZERO
+var dest_name: String = ""
+var route_time: float = 0.0
+var speeding_time: float = 0.0
+var off_route_time: float = 0.0
+var crashes_at_start: int = 0
+var score: int = 0
+
+var minimap: Control
+var traffic: Node3D
+var info_label: Label
+var speed_label: Label
+var score_label: Label
+var help_label: Label
+var route_mesh: MeshInstance3D
+var marker: MeshInstance3D
+var rng := RandomNumberGenerator.new()
+
+
+func setup(car_node: Node3D, roads_data: Array, height: float, world_node: Node3D) -> void:
+	car = car_node
+	roads = roads_data
+	road_height = height
+	world = world_node
+	rng.randomize()
+	voice = _find_voice()
+	_build_graph()
+	_build_hud()
+	_new_route()
+	print("Instrutor: ", id_to_pos.size(), " pontos, ", steps.size(), " passos, voz: ", voice if voice != "" else "nenhuma")
+	traffic = Node3D.new()
+	traffic.set_script(load("res://traffic.gd"))
+	world.add_child(traffic)
+	traffic.call("setup", self)
+
+
+# ---------------------------------------------------------------- grafo
+
+func _get_id(p: Vector2) -> int:
+	var key := Vector2i(roundi(p.x * 100.0), roundi(p.y * 100.0))
+	if key_to_id.has(key):
+		return key_to_id[key]
+	var id := id_to_pos.size()
+	key_to_id[key] = id
+	id_to_pos.append(p)
+	adj[id] = {}
+	out[id] = {}
+	astar.add_point(id, p)
+	return id
+
+
+func _build_graph() -> void:
+	for road in roads:
+		var oneway: bool = bool(road.get("oneway", false))
+		var nm: String = str(road.get("name", ""))
+		var prev := -1
+		for p in road["points"]:
+			var id := _get_id(Vector2(p[0], p[1]))
+			if prev != -1 and prev != id:
+				astar.connect_points(prev, id, not oneway)
+				edge_name[Vector2i(prev, id)] = nm
+				if not oneway:
+					edge_name[Vector2i(id, prev)] = nm
+				adj[prev][id] = true
+				adj[id][prev] = true
+				out[prev][id] = true
+				if not oneway:
+					out[id][prev] = true
+			prev = id
+
+
+func _find_voice() -> String:
+	var fallback := ""
+	for v in DisplayServer.tts_get_voices():
+		var lang := str(v.get("language", "")).replace("-", "_").to_lower()
+		if lang.begins_with("pt_pt"):
+			return str(v.get("id", ""))
+		if lang.begins_with("pt") and fallback == "":
+			fallback = str(v.get("id", ""))
+	return fallback
+
+
+func _closest_id(p: Vector2) -> int:
+	var best := 0
+	var best_d := INF
+	for i in range(id_to_pos.size()):
+		var d := id_to_pos[i].distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+# ---------------------------------------------------------------- ecra
+
+func _style_label(l: Label, size: int) -> void:
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	l.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
+	l.add_theme_constant_override("outline_size", 8)
+
+
+func _build_hud() -> void:
+	info_label = Label.new()
+	info_label.position = Vector2(24.0, 18.0)
+	_style_label(info_label, 30)
+	add_child(info_label)
+	speed_label = Label.new()
+	_style_label(speed_label, 34)
+	add_child(speed_label)
+	score_label = Label.new()
+	_style_label(score_label, 28)
+	add_child(score_label)
+	help_label = Label.new()
+	help_label.text = "R: novo percurso   T: repor o carro   Espaço: travão de mão"
+	_style_label(help_label, 16)
+	add_child(help_label)
+	minimap = Control.new()
+	minimap.set_script(load("res://minimap.gd"))
+	minimap.set("guide", self)
+	minimap.clip_contents = true
+	minimap.size = Vector2(210.0, 210.0)
+	add_child(minimap)
+
+
+func _cap(s: String) -> String:
+	return s.substr(0, 1).to_upper() + s.substr(1)
+
+
+func _say(text: String) -> void:
+	if voice == "":
+		return
+	DisplayServer.tts_stop()
+	DisplayServer.tts_speak(text, voice)
+
+
+# ---------------------------------------------------------------- percurso
+
+func _turn_text(ang: float) -> String:
+	var a := absf(ang)
+	if a < 25.0:
+		return ""
+	var side := "direita" if ang > 0.0 else "esquerda"
+	if a > 150.0:
+		return "faça inversão de marcha"
+	if a > 60.0:
+		return "vire à " + side
+	return "vire ligeiramente à " + side
+
+
+func _new_route() -> void:
+	if route_mesh != null:
+		route_mesh.queue_free()
+		route_mesh = null
+	if marker != null:
+		marker.queue_free()
+		marker = null
+	steps.clear()
+	step_i = 0
+	said_far = false
+	said_near = false
+	arrived_timer = 0.0
+	route_time = 0.0
+	speeding_time = 0.0
+	off_route_time = 0.0
+	route_len = 0.0
+	crashes_at_start = int(car.get("crashes"))
+	route_pts = PackedVector2Array()
+	route_ids = PackedInt64Array()
+
+	var p := Vector2(car.position.x, car.position.z)
+	var start_id := _closest_id(p)
+	var path := PackedInt64Array()
+	for attempt in range(300):
+		var cand := rng.randi_range(0, id_to_pos.size() - 1)
+		var dist := id_to_pos[start_id].distance_to(id_to_pos[cand])
+		var lo := 300.0 if attempt < 150 else 120.0
+		if dist < lo or dist > 900.0:
+			continue
+		if adj[cand].size() < 2:
+			continue
+		var candidate := astar.get_id_path(start_id, cand)
+		if candidate.size() > 3:
+			path = candidate
+			break
+	if path.is_empty():
+		info_label.text = "Sem percurso. Carrega em R para tentar outra vez."
+		return
+	route_ids = path
+
+	for i in range(1, path.size() - 1):
+		var n := int(path[i])
+		if adj[n].size() < 3:
+			continue
+		var a: Vector2 = id_to_pos[int(path[i - 1])]
+		var b: Vector2 = id_to_pos[n]
+		var c: Vector2 = id_to_pos[int(path[i + 1])]
+		var text := _turn_text(rad_to_deg((b - a).angle_to(c - b)))
+		if text == "":
+			continue
+		var nm: String = str(edge_name.get(Vector2i(n, int(path[i + 1])), ""))
+		if nm != "":
+			text += ", " + nm
+		steps.append({"pos": b, "text": text, "last": false})
+	var last_pos: Vector2 = id_to_pos[int(path[path.size() - 1])]
+	steps.append({"pos": last_pos, "text": "chegue ao destino", "last": true})
+	dest_pos = last_pos
+	dest_name = str(edge_name.get(Vector2i(int(path[path.size() - 2]), int(path[path.size() - 1])), ""))
+	for id in path:
+		route_pts.append(id_to_pos[int(id)])
+	for k in range(route_pts.size() - 1):
+		route_len += route_pts[k].distance_to(route_pts[k + 1])
+
+	_draw_route(path)
+	_make_marker(last_pos)
+	_say("Novo percurso. Siga as instruções.")
+
+
+func _draw_route(path: PackedInt64Array) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var y := road_height + 0.15
+	var half := 1.6
+	for i in range(path.size() - 1):
+		var a: Vector2 = id_to_pos[int(path[i])]
+		var b: Vector2 = id_to_pos[int(path[i + 1])]
+		var dir := b - a
+		if dir.length() < 0.01:
+			continue
+		var n := Vector2(-dir.y, dir.x).normalized() * half
+		var p1 := Vector3(a.x + n.x, y, a.y + n.y)
+		var p2 := Vector3(a.x - n.x, y, a.y - n.y)
+		var p3 := Vector3(b.x - n.x, y, b.y - n.y)
+		var p4 := Vector3(b.x + n.x, y, b.y + n.y)
+		for v in [p1, p2, p3, p1, p3, p4]:
+			st.add_vertex(v)
+	st.generate_normals()
+	route_mesh = MeshInstance3D.new()
+	route_mesh.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.85, 0.1)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	route_mesh.material_override = m
+	world.add_child(route_mesh)
+
+
+func _make_marker(pos: Vector2) -> void:
+	marker = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 2.5
+	cyl.bottom_radius = 2.5
+	cyl.height = 60.0
+	marker.mesh = cyl
+	marker.position = Vector3(pos.x, 30.0, pos.y)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.85, 0.1, 0.45)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker.material_override = m
+	world.add_child(marker)
+
+
+func _dist_to_route(p: Vector2) -> float:
+	var best := INF
+	for i in range(route_pts.size() - 1):
+		var q := Geometry2D.get_closest_point_to_segment(p, route_pts[i], route_pts[i + 1])
+		best = minf(best, p.distance_to(q))
+	return best
+
+
+func _reset_car() -> void:
+	if route_pts.size() < 2:
+		return
+	var p := Vector2(car.position.x, car.position.z)
+	var best_d := INF
+	var best_q := p
+	var best_dir := Vector2(0.0, -1.0)
+	for i in range(route_pts.size() - 1):
+		var a := route_pts[i]
+		var b := route_pts[i + 1]
+		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+		var d := p.distance_to(q)
+		if d < best_d and a.distance_to(b) > 0.01:
+			best_d = d
+			best_q = q
+			best_dir = (b - a).normalized()
+	car.call("place_at", Vector3(best_q.x, road_height, best_q.y), atan2(-best_dir.x, -best_dir.y))
+
+
+# ---------------------------------------------------------------- jogo
+
+func _process(delta: float) -> void:
+	if car == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var kmh := absf(float(car.get("speed"))) * 3.6
+	var limit := 50.0
+	var over := kmh > limit + 3.0
+	speed_label.text = "%d km/h  (limite %d)" % [int(kmh), int(limit)]
+	speed_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3) if over else Color(1.0, 1.0, 1.0))
+	speed_label.position = Vector2(24.0, vp.y - 84.0)
+	help_label.position = Vector2(24.0, vp.y - 34.0)
+	score_label.text = "Pontos: " + str(score)
+	score_label.position = Vector2(vp.x / 2.0 - 70.0, 14.0)
+	minimap.position = Vector2(vp.x - 234.0, 18.0)
+	minimap.queue_redraw()
+
+	var r_down := Input.is_physical_key_pressed(KEY_R)
+	if r_down and not r_was_down:
+		_new_route()
+	r_was_down = r_down
+	var t_down := Input.is_physical_key_pressed(KEY_T)
+	if t_down and not t_was_down:
+		_reset_car()
+	t_was_down = t_down
+
+	if arrived_timer > 0.0:
+		arrived_timer -= delta
+		if arrived_timer <= 0.0:
+			_new_route()
+		return
+	if step_i >= steps.size():
+		return
+	route_time += delta
+	if over:
+		speeding_time += delta
+
+	var p := Vector2(car.position.x, car.position.z)
+
+	# Perdeste-te? Recalcula o percurso a partir de onde estas.
+	if _dist_to_route(p) > 45.0:
+		off_route_time += delta
+		if off_route_time > 3.0:
+			_say("A recalcular o percurso.")
+			_new_route()
+			return
+	else:
+		off_route_time = 0.0
+
+	var st: Dictionary = steps[step_i]
+	var pos: Vector2 = st["pos"]
+	var is_last: bool = st["last"]
+	var text: String = st["text"]
+	var d := p.distance_to(pos)
+
+	var shown := int(d)
+	if d > 50.0:
+		shown = int(round(d / 10.0)) * 10
+	info_label.text = _cap(text) + "\nem " + str(shown) + " m"
+	if dest_name != "":
+		info_label.text += "\nDestino: " + dest_name
+
+	if not is_last and not said_far and d < 160.0:
+		said_far = true
+		_say("Daqui a %d metros, %s" % [int(round(d / 10.0)) * 10, text])
+	if not is_last and not said_near and d < 35.0:
+		said_near = true
+		_say("Agora, " + text)
+
+	if d < 14.0:
+		if is_last:
+			var secs := int(route_time)
+			var crashes := int(car.get("crashes")) - crashes_at_start
+			var par := route_len / 9.0
+			var time_bonus := clampi(int((par - route_time) * 2.0), 0, 100)
+			var pts := maxi(0, 100 + time_bonus - crashes * 20 - int(speeding_time) * 3)
+			score += pts
+			info_label.text = "Chegou ao destino!\nTempo %d:%02d   Batidas %d\n+%d pontos" % [secs / 60, secs % 60, crashes, pts]
+			_say("Chegou ao seu destino.")
+			arrived_timer = 7.0
+		else:
+			step_i += 1
+			said_far = false
+			said_near = false

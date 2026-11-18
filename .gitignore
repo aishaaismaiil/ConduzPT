@@ -1,0 +1,13 @@
+# Godot 4
+.godot/
+*.translation
+export_presets.cfg
+export_credentials.cfg
+.mono/
+data_*/
+
+# macOS
+.DS_Store
+
+# Dados brutos do OpenStreetMap (grandes; gera-se com tools/osm_to_json.py)
+*.osm
