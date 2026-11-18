@@ -389,7 +389,7 @@ func _add_ground(bounds: Dictionary) -> void:
 		var cells := int(CHUNK / (ter.step * sk))    # quadrados por bloco
 		var nxs: int = (ter.nx - 1) / sk
 		var nzs: int = (ter.nz - 1) / sk
-		var cs := ter.step * sk
+		var cs: float = ter.step * sk
 		for cj in range(0, nzs, cells):
 			for ci in range(0, nxs, cells):
 				var center := Vector2(ter.x0 + (float(ci) + cells * 0.5) * cs, ter.z0 + (float(cj) + cells * 0.5) * cs)
