@@ -216,7 +216,7 @@ func _physics_process(delta: float) -> void:
 				if sd < 1.5:
 					target = 0.0
 				else:
-					target = minf(target, sqrtf(2.0 * 3.0 * maxf(sd - 1.5, 0.0)))
+					target = minf(target, sqrt(2.0 * 3.0 * maxf(sd - 1.5, 0.0)))
 				if sd < 4.0 and float(c["speed"]) < 0.3:
 					c["stopped_at"] = stopped_key
 					c["stuck"] = 0.0
