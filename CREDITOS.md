@@ -5,6 +5,8 @@
 - **Altura dos prédios (quando o OpenStreetMap não a tem):** 3D-GloBFP — Che, Y. et al. (2024),
   *3D-GloBFP: the first global three-dimensional building footprint dataset*, Earth System Science
   Data 16, 5357–5373, https://doi.org/10.5194/essd-16-5357-2024 — licença CC BY 4.0.
-- **Relevo do terreno:** dados SRTM (NASA), via Terrain Tiles da Amazon (dados abertos).
+- **Relevo e alturas medidas a laser (LiDAR 2024):** Direção-Geral do Território (DGT), Levantamento
+  LiDAR de Portugal continental, MDS-2m e MDT-2m — licença CC BY 4.0.
+- **Relevo do terreno (reserva):** dados SRTM (NASA), via Terrain Tiles da Amazon (dados abertos).
 - **Texturas e céu:** Poly Haven (https://polyhaven.com), licença CC0.
 - **Carros e pessoas (se adicionados):** ver os ficheiros LEIA-ME nas pastas `carros` e `pessoas`.

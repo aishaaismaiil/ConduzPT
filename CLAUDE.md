@@ -102,8 +102,13 @@ Godot e escolhe "substituir". Por isso:
   (satelite, CC BY 4.0, figshare quadriculas 611 e 613, ficam no scratchpad) para os predios sem
   altura no OSM (`h_real` false). Baixa 95%, Chelas 93% com altura real. Ordem para refazer um mapa:
   osm_to_json.py -> alturas.py (terreno) -> alturas_predios.py. Creditos em CREDITOS.md.
-- LiDAR DGT: so com login dela (Keycloak); os links de download estao ligados a sessao de quem
-  pesquisa (os meus deram 403 para ela). Ela nao conseguiu descarregar pelo portal; ficou o 3D-GloBFP.
+- LiDAR DGT FEITO: ela descarregou MDS-2m (70 blocos) e MDT-2m (64 blocos) do Aeroporto ao rio e
+  partilhou um zip no Google Drive (link no historico; hosts drive.google.com e
+  drive.usercontent.google.com permitidos; descarregar com curl + confirm=t&uuid). `tools/lidar.py
+  mapa.json pasta_tif` substitui o terreno (`_alturas.bin`, grelha 5 m, media 3x3 do MDT) e poe a
+  altura de cada predio (percentil 85 de MDS-MDT, `h_src: lidar`) e de cada arvore ([x, z, h]).
+  Baixa: 5114/5173 predios; Chelas: 3577/3751. Ordem: osm_to_json -> alturas.py -> alturas_predios.py
+  -> lidar.py. Os .tif ficam no scratchpad (nao vao para o repositorio).
 - Entrega: dizer-lhe para copiar TUDO o que esta no ZIP e substituir (ela nao quer listas longas).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).

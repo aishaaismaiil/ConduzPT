@@ -1335,11 +1335,17 @@ func _add_tree_meshes(spots: Array) -> void:
 	var crown_c: Array[Color] = []
 	for item in spots:
 		var sp := Vector2.ZERO
+		var sc := 1.0
 		if item is Vector2:
 			sp = item
+			sc = rng_scale(sp)
 		else:
 			sp = Vector2(float(item[0]), float(item[1]))
-		var sc := rng_scale(sp)
+			sc = rng_scale(sp)
+			var arr_item: Array = item
+			if arr_item.size() >= 3:
+				# altura real medida pelo laser da DGT (a arvore "normal" tem ~7,5 m)
+				sc = clampf(float(arr_item[2]) / 7.5, 0.4, 3.5)
 		var rot := Basis(Vector3.UP, sp.x * 0.37 + sp.y * 0.11)
 		var bs := rot.scaled(Vector3(sc, sc, sc))
 		var gy: float = ter.h(sp.x, sp.y)
