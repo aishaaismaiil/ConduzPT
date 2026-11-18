@@ -400,7 +400,7 @@ func _process(delta: float) -> void:
 			var time_bonus := clampi(int((par - route_time) * 2.0), 0, 100)
 			var pts := maxi(0, 100 + time_bonus - crashes * 20 - int(speeding_time) * 3)
 			score += pts
-			info_label.text = "Chegou ao destino!\nTempo %d:%02d   Batidas %d\n+%d pontos" % [secs / 60, secs % 60, crashes, pts]
+			info_label.text = "Chegou ao destino!\nTempo %d:%02d   Batidas %d\n+%d pontos" % [floori(secs / 60.0), secs % 60, crashes, pts]
 			_say("Chegou ao seu destino.")
 			arrived_timer = 7.0
 		else:
