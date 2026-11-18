@@ -100,6 +100,10 @@ func _build_graph() -> void:
 
 
 func _find_voice() -> String:
+	# Sem a opcao "Texto para fala" ligada nas Definicoes do Projeto, o Godot
+	# da erro ao pedir as vozes. Nesse caso o instrutor fica so com texto.
+	if not bool(ProjectSettings.get_setting("audio/general/text_to_speech", false)):
+		return ""
 	var fallback := ""
 	for v in DisplayServer.tts_get_voices():
 		var lang := str(v.get("language", "")).replace("-", "_").to_lower()
