@@ -1,0 +1,10 @@
+Texturas e ceu do Poly Haven (polyhaven.com), licenca CC0 (dominio publico):
+uso livre, sem obrigacao de atribuicao. Obrigado ao Poly Haven!
+
+asfalto_*      -> asphalt_02
+paralelos_*    -> cobblestone_floor_01
+telhas_*       -> clay_roof_tiles_02
+reboco_*       -> painted_plaster_wall
+ceu.hdr        -> kloofendal_48d_partly_cloudy_puresky (2k)
+
+Esta pasta inteira vai para dentro da pasta do projeto Godot (fica res://texturas/).

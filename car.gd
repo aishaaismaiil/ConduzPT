@@ -16,6 +16,7 @@ extends CharacterBody3D
 ##   Q / E (manter) ....... olhar para a esquerda / direita   B (manter) = olhar para tras
 ##   C .................... camara: dentro do carro / atras do carro
 ##   M .................... espelho retrovisor     H = mostrar todas as teclas
+##   V .................... mostrar tambem o painel no ecra (dentro do carro ve-se o tablier)
 
 const CarMesh := preload("res://car_mesh.gd")
 
@@ -101,8 +102,12 @@ var blink_mat_r: StandardMaterial3D
 var wheel_spin: Node3D          # volante
 var front_wheels: Array[Node3D] = []
 var spinners: Array[Node3D] = []
-var speed_needle: Node3D
-var rpm_needle: Node3D
+var cluster_vp: SubViewport      # o quadrante do tablier e desenhado aqui (como um ecra)
+var cluster_ui: Control
+var shifter: Node3D              # alavanca das mudancas (mexe-se em H)
+var shifter_x: float = 0.0
+var shifter_z: float = 0.0
+var hud_on_screen: bool = false  # tecla V: mostrar tambem o painel no ecra
 
 # ------------------------------------------------------------- ecra (HUD)
 var hud: CanvasLayer
@@ -258,47 +263,99 @@ func _build_interior() -> void:
 	_box(Vector3(0.33, 0.02, 0.045), Vector3.ZERO, grey, wheel_spin)
 	_box(Vector3(0.045, 0.02, 0.17), Vector3(0.0, 0.0, 0.085), grey, wheel_spin)
 	_box(Vector3(0.09, 0.04, 0.09), Vector3.ZERO, dash, wheel_spin)
-	# Painel de instrumentos: velocimetro e conta-rotacoes com ponteiros a serio
-	speed_needle = _dial(Vector3(DRIVER_POS.x - 0.085, 1.0, -0.33))
-	rpm_needle = _dial(Vector3(DRIVER_POS.x + 0.085, 1.0, -0.33))
+	# Quadrante de instrumentos (desenhado em 2D e posto no tablier, atras do volante)
+	_build_cluster()
+	# Alavanca das mudancas (saida da consola central, inclinada para a condutora)
+	var base := _box(Vector3(0.14, 0.14, 0.03), Vector3(-0.08, 0.86, -0.075), grey, body)
+	base.rotation.x = deg_to_rad(-20.0)
+	shifter = Node3D.new()
+	shifter.position = Vector3(-0.08, 0.86, -0.06)
+	body.add_child(shifter)
+	_box(Vector3(0.022, 0.16, 0.022), Vector3(0.0, 0.08, 0.0), CarMesh.mat(Color(0.5, 0.5, 0.52), 0.8, 0.3), shifter)
+	var knob := MeshInstance3D.new()
+	var ks := SphereMesh.new()
+	ks.radius = 0.032
+	ks.height = 0.064
+	knob.mesh = ks
+	knob.position = Vector3(0.0, 0.17, 0.0)
+	knob.material_override = CarMesh.mat(Color(0.05, 0.05, 0.05), 0.0, 0.4)
+	shifter.add_child(knob)
 
 
-## Um mostrador redondo virado para a condutora. Devolve o eixo do ponteiro.
-func _dial(pos: Vector3) -> Node3D:
-	var d := Node3D.new()
-	d.position = pos
-	d.rotation.x = deg_to_rad(-18.0)
-	body.add_child(d)
-	var rim := MeshInstance3D.new()
-	var rc := CylinderMesh.new()
-	rc.top_radius = 0.068
-	rc.bottom_radius = 0.068
-	rc.height = 0.01
-	rim.mesh = rc
-	rim.rotation.x = PI / 2.0
-	rim.material_override = CarMesh.mat(Color(0.6, 0.6, 0.62), 0.8, 0.3)
-	d.add_child(rim)
-	var face := MeshInstance3D.new()
-	var fc := CylinderMesh.new()
-	fc.top_radius = 0.06
-	fc.bottom_radius = 0.06
-	fc.height = 0.012
-	face.mesh = fc
-	face.rotation.x = PI / 2.0
-	face.position = Vector3(0.0, 0.0, 0.002)
-	face.material_override = CarMesh.mat(Color(0.02, 0.02, 0.025), 0.0, 0.6)
-	d.add_child(face)
-	# marcas brancas a volta (de 135 a -135 graus)
-	var tick_mat := CarMesh.glow(Color(0.9, 0.9, 0.9), 0.8)
-	for i in range(9):
-		var a := deg_to_rad(135.0 - 270.0 * float(i) / 8.0)
-		var t := _box(Vector3(0.004, 0.012, 0.002), Vector3(-sin(a) * 0.05, cos(a) * 0.05, 0.01), tick_mat, d)
-		t.rotation.z = a
-	var needle_axis := Node3D.new()
-	needle_axis.position = Vector3(0.0, 0.0, 0.012)
-	d.add_child(needle_axis)
-	_box(Vector3(0.004, 0.05, 0.003), Vector3(0.0, 0.022, 0.0), CarMesh.glow(Color(1.0, 0.35, 0.05), 2.0), needle_axis)
-	return needle_axis
+func _build_cluster() -> void:
+	cluster_vp = SubViewport.new()
+	cluster_vp.size = Vector2i(640, 240)
+	cluster_vp.transparent_bg = false
+	cluster_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(cluster_vp)
+	cluster_ui = Control.new()
+	cluster_ui.size = Vector2(640.0, 240.0)
+	cluster_vp.add_child(cluster_ui)
+	cluster_ui.draw.connect(_draw_cluster)
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.40, 0.15)
+	quad.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = cluster_vp.get_texture()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	quad.material_override = m
+	# virado para a condutora (a QuadMesh olha para +Z, que e para tras do carro)
+	quad.position = Vector3(DRIVER_POS.x, 1.0, -0.36)
+	quad.rotation.x = deg_to_rad(-15.0)
+	body.add_child(quad)
+
+
+## Desenha o quadrante: velocimetro (esquerda), conta-rotacoes (direita), mudanca,
+## luzes de aviso e piscas. Como num carro a serio.
+func _draw_cluster() -> void:
+	var ui := cluster_ui
+	var font := ThemeDB.fallback_font
+	ui.draw_rect(Rect2(0.0, 0.0, 640.0, 240.0), Color(0.02, 0.02, 0.025))
+	_gauge(ui, font, Vector2(150.0, 125.0), 105.0, absf(speed) * 3.6, 220.0, 20.0, "km/h", 999.0)
+	_gauge(ui, font, Vector2(490.0, 125.0), 105.0, rpm / 1000.0, 8.0, 1.0, "x1000 rpm", 6.0)
+	# mudanca e caixa
+	var gtxt := "N"
+	if gear == -1:
+		gtxt = "R"
+	elif gear >= 1:
+		gtxt = ("D" + str(auto_gear)) if not manual else str(gear)
+	ui.draw_string(font, Vector2(290.0, 135.0), gtxt, HORIZONTAL_ALIGNMENT_CENTER, 60.0, 56, Color(1.0, 1.0, 1.0))
+	ui.draw_string(font, Vector2(270.0, 170.0), "%d km/h" % int(absf(speed) * 3.6), HORIZONTAL_ALIGNMENT_CENTER, 100.0, 20, Color(0.7, 0.85, 1.0))
+	# luzes de aviso
+	var blink_on := blinker != 0 and fmod(blink_t, 0.7) < 0.35
+	var off := Color(0.12, 0.12, 0.13)
+	_arrow(ui, Vector2(285.0, 40.0), -1.0, Color(0.2, 1.0, 0.3) if blink_on and blinker == -1 else off)
+	_arrow(ui, Vector2(355.0, 40.0), 1.0, Color(0.2, 1.0, 0.3) if blink_on and blinker == 1 else off)
+	ui.draw_string(font, Vector2(268.0, 215.0), "(P)", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22, Color(1.0, 0.15, 0.1) if handbrake else off)
+	ui.draw_string(font, Vector2(318.0, 215.0), "CINTO", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, off if belt else Color(1.0, 0.15, 0.1))
+	ui.draw_string(font, Vector2(296.0, 236.0), "MOTOR", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, off if engine_on else Color(1.0, 0.6, 0.0))
+
+
+func _gauge(ui: Control, font: Font, c: Vector2, r: float, value: float, vmax: float, step: float, unit: String, red_from: float) -> void:
+	var a0 := deg_to_rad(135.0)    # 0 em baixo a esquerda
+	var a1 := deg_to_rad(405.0)    # maximo em baixo a direita
+	ui.draw_arc(c, r, a0, a1, 48, Color(0.35, 0.35, 0.38), 3.0)
+	if red_from < vmax:
+		ui.draw_arc(c, r - 4.0, a0 + (a1 - a0) * red_from / vmax, a1, 16, Color(0.9, 0.1, 0.1), 7.0)
+	var v := 0.0
+	while v <= vmax + 0.01:
+		var a := a0 + (a1 - a0) * v / vmax
+		var dir := Vector2(cos(a), sin(a))
+		ui.draw_line(c + dir * (r - 14.0), c + dir * r, Color(0.9, 0.9, 0.9), 2.0)
+		ui.draw_string(font, c + dir * (r - 32.0) + Vector2(-14.0, 6.0), str(int(v)), HORIZONTAL_ALIGNMENT_CENTER, 28.0, 14, Color(0.85, 0.85, 0.85))
+		v += step
+	var av := a0 + (a1 - a0) * clampf(value / vmax, 0.0, 1.0)
+	var nd := Vector2(cos(av), sin(av))
+	ui.draw_line(c - nd * 12.0, c + nd * (r - 8.0), Color(1.0, 0.35, 0.05), 4.0)
+	ui.draw_circle(c, 9.0, Color(0.15, 0.15, 0.16))
+	ui.draw_string(font, c + Vector2(-40.0, 50.0), unit, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 14, Color(0.6, 0.6, 0.65))
+
+
+func _arrow(ui: Control, c: Vector2, dir: float, col: Color) -> void:
+	var pts := PackedVector2Array([c + Vector2(18.0 * dir, 0.0), c + Vector2(0.0, -14.0), c + Vector2(0.0, -6.0),
+		c + Vector2(-16.0 * dir, -6.0), c + Vector2(-16.0 * dir, 6.0), c + Vector2(0.0, 6.0), c + Vector2(0.0, 14.0)])
+	ui.draw_colored_polygon(pts, col)
 
 
 func _build_camera() -> void:
@@ -427,6 +484,7 @@ func _build_hud() -> void:
 		+ "G: caixa manual / automática\n" \
 		+ "Q / E (manter): olhar para os lados   B: olhar para trás\n" \
 		+ "C: câmara (dentro / atrás do carro)   M: espelho\n" \
+		+ "V: mostrar também o painel no ecrã\n" \
 		+ "F: qualidade dos gráficos (Auto / Baixa / Média / Alta)\n" \
 		+ "P: novo percurso    T: repor o carro na estrada\n\n" \
 		+ "Para mudar de mudança: carrega Shift, carrega no\n" \
@@ -486,6 +544,8 @@ func _input(event: InputEvent) -> void:
 			mirror_on = not mirror_on
 		KEY_H:
 			help_panel.visible = not help_panel.visible
+		KEY_V:
+			hud_on_screen = not hud_on_screen
 
 
 func _toggle_engine() -> void:
@@ -741,9 +801,33 @@ func _process(delta: float) -> void:
 		cam.look_at(global_transform * Vector3(0.0, 1.2, -4.0), Vector3.UP)
 		cam.rotate_object_local(Vector3.UP, look_yaw)
 
-	# ---- ponteiros do tablier (de 135 a -135 graus)
-	speed_needle.rotation.z = deg_to_rad(135.0 - 270.0 * clampf(absf(speed) * 3.6 / 200.0, 0.0, 1.0))
-	rpm_needle.rotation.z = deg_to_rad(135.0 - 270.0 * clampf(rpm / 7000.0, 0.0, 1.0))
+	# ---- quadrante do tablier e alavanca das mudancas (posicoes em H)
+	cluster_ui.queue_redraw()
+	var gx := 0.0
+	var gz := 0.0
+	if manual:
+		match gear:
+			1:
+				gx = -1.0
+				gz = -1.0
+			2:
+				gx = -1.0
+				gz = 1.0
+			3:
+				gz = -1.0
+			4:
+				gz = 1.0
+			5:
+				gx = 1.0
+				gz = -1.0
+			-1:
+				gx = 1.0
+				gz = 1.0
+	else:
+		gz = 1.0 if gear == 1 else (-1.0 if gear == -1 else 0.0)
+	shifter_x = lerpf(shifter_x, gx, clampf(12.0 * delta, 0.0, 1.0))
+	shifter_z = lerpf(shifter_z, gz, clampf(12.0 * delta, 0.0, 1.0))
+	shifter.rotation = Vector3(deg_to_rad(35.0 + 16.0 * shifter_z), 0.0, deg_to_rad(-14.0 * shifter_x))
 
 	# ---- espelho (atualiza dia sim, dia nao: poupa a placa grafica)
 	var mirror_visible := mirror_on and driver_view and mirror_allowed
@@ -766,7 +850,8 @@ func _process(delta: float) -> void:
 	blink_mat_l.emission_energy_multiplier = 3.0 if blink_on and blinker == -1 else 0.0
 	blink_mat_r.emission_energy_multiplier = 3.0 if blink_on and blinker == 1 else 0.0
 
-	# ---- painel no ecra
+	# ---- painel no ecra (so fora do carro ou com a tecla V: dentro, ve-se o tablier)
+	dash_bg.visible = hud_on_screen or not driver_view
 	dash_bg.position = Vector2(vp.x - 320.0, vp.y - 138.0)
 	var gtxt := "N"
 	if gear == -1:

@@ -35,6 +35,10 @@ var bollard_spots: Array[Transform3D] = []
 const ASPHALT_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_rough : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_tex = false;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -50,6 +54,14 @@ void fragment() {
 	float x = abs(UV.x);   // 0 = meio da rua, 1 = berma
 	float n = vnoise(wpos.xz * 0.3) * 0.6 + vnoise(wpos.xz * 5.0) * 0.4 * closeby;
 	vec3 c = vec3(0.17, 0.17, 0.18) + (n - 0.5) * 0.07;
+	float rough = 0.88;
+	if (has_tex) {
+		// textura fotografica (Poly Haven), em metros, com variacao larga para nao se ver a repeticao
+		vec2 tuv = UV2 / 4.0;
+		c = texture(tex_albedo, tuv).rgb * (0.8 + 0.35 * vnoise(wpos.xz * 0.04));
+		NORMAL_MAP = texture(tex_normal, tuv).rgb;
+		rough = texture(tex_rough, tuv).r;
+	}
 	// remendos de alcatrao novo
 	float patchy = smoothstep(0.73, 0.77, vnoise(wpos.xz * 0.06 + 13.0));
 	c = mix(c, vec3(0.10, 0.10, 0.11), patchy * 0.75);
@@ -60,9 +72,11 @@ void fragment() {
 	c *= 1.0 - 0.3 * smoothstep(0.86, 1.0, x);
 	// fissuras finas
 	float crack = 1.0 - smoothstep(0.0, 0.025, abs(vnoise(wpos.xz * 0.9 + 4.0) - 0.5));
-	c *= 1.0 - 0.35 * crack * closeby;
+	if (!has_tex) {
+		c *= 1.0 - 0.35 * crack * closeby;
+	}
 	ALBEDO = c;
-	ROUGHNESS = 0.88 - 0.18 * tracks;
+	ROUGHNESS = rough - 0.18 * tracks;
 	SPECULAR = 0.35;
 }
 """
@@ -71,12 +85,23 @@ void fragment() {
 const SETT_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_tex = false;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void fragment() {
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	float closeby = 1.0 - smoothstep(10.0, 40.0, dist);
+	if (has_tex) {
+		vec2 tuv = UV2 / 2.0;
+		vec3 tc = texture(tex_albedo, tuv).rgb * (0.85 + 0.3 * hash(floor(wpos.xz * 0.1)));
+		tc *= 1.0 - 0.25 * smoothstep(0.86, 1.0, abs(UV.x));
+		ALBEDO = tc;
+		NORMAL_MAP = texture(tex_normal, tuv).rgb;
+		ROUGHNESS = 0.75;
+	} else {
 	vec2 p = vec2(UV.y * 9.0, UV.x * 20.0);   // pedras alinhadas com a rua
 	p.x += step(1.0, mod(floor(p.y), 2.0)) * 0.5;
 	vec2 cell = floor(p);
@@ -90,6 +115,7 @@ void fragment() {
 	c *= 1.0 - 0.25 * smoothstep(0.86, 1.0, x);
 	ALBEDO = c;
 	ROUGHNESS = 0.55 + 0.35 * gap;
+	}
 }
 """
 
@@ -237,6 +263,35 @@ func _setup_layer_materials() -> void:
 	park.roughness = 1.0
 	layer_mats["park"] = park
 	layer_mats["buildings"] = _make_building_material()
+	# Texturas fotograficas (pasta res://texturas, do Poly Haven). Sem a pasta, usa os desenhos por codigo.
+	var asf := _tex("asfalto_cor.jpg")
+	if asf != null:
+		var m: ShaderMaterial = layer_mats["asphalt"]
+		m.set_shader_parameter("tex_albedo", asf)
+		m.set_shader_parameter("tex_normal", _tex("asfalto_normal.jpg"))
+		m.set_shader_parameter("tex_rough", _tex("asfalto_rugosidade.jpg"))
+		m.set_shader_parameter("has_tex", true)
+	var par := _tex("paralelos_cor.jpg")
+	if par != null:
+		var m2: ShaderMaterial = layer_mats["sett"]
+		m2.set_shader_parameter("tex_albedo", par)
+		m2.set_shader_parameter("tex_normal", _tex("paralelos_normal.jpg"))
+		m2.set_shader_parameter("has_tex", true)
+	var reb := _tex("reboco_cor.jpg")
+	var tel := _tex("telhas_cor.jpg")
+	if reb != null and tel != null:
+		var m3: ShaderMaterial = layer_mats["buildings"]
+		m3.set_shader_parameter("tex_plaster", reb)
+		m3.set_shader_parameter("tex_roof", tel)
+		m3.set_shader_parameter("has_tex", true)
+	print("Texturas reais: ", "sim" if asf != null else "nao (falta a pasta texturas)")
+
+
+func _tex(file: String) -> Texture2D:
+	var path := "res://texturas/" + file
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
 
 
 ## A SurfaceTool da camada "layer" no bloco onde fica o ponto p.
@@ -258,6 +313,8 @@ func _commit_layers() -> void:
 		var layer: String = str(key).split("|")[0]
 		var st: SurfaceTool = layers[key]
 		st.generate_normals()
+		if layer == "asphalt" or layer == "sett":
+			st.generate_tangents()   # precisa disto para o relevo (normal map) das texturas
 		var mesh := st.commit()
 		if mesh.get_surface_count() == 0:
 			continue
@@ -314,9 +371,11 @@ func _ribbon(st: SurfaceTool, a: Vector2, b: Vector2, n: Vector2, y: float, uv: 
 	var p4 := Vector3(b.x + n.x, y, b.y + n.y)
 	var verts: Array[Vector3] = [p1, p2, p3, p1, p3, p4]
 	var uvs: Array[Vector2] = [Vector2(1.0, v0), Vector2(-1.0, v0), Vector2(-1.0, v1), Vector2(1.0, v0), Vector2(-1.0, v1), Vector2(1.0, v1)]
+	var hw := n.length()
 	for i in range(6):
 		if uv:
 			st.set_uv(uvs[i])
+			st.set_uv2(Vector2(uvs[i].x * hw, uvs[i].y))   # em metros (para as texturas)
 		st.add_vertex(verts[i])
 
 
@@ -605,6 +664,9 @@ func _make_building_material() -> ShaderMaterial:
 	return _shader_mat("""
 shader_type spatial;
 render_mode cull_disabled;
+uniform sampler2D tex_plaster : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_roof : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool has_tex = false;
 varying vec3 wpos;
 varying vec3 wnorm;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -642,6 +704,12 @@ void fragment() {
 		float motif = step(0.62, abs(sin(tf.x * 3.1416) * sin(tf.y * 3.1416))) + step(0.85, max(abs(tf.x - 0.5), abs(tf.y - 0.5)) * 2.0);
 		vec3 tiles = mix(vec3(0.90, 0.91, 0.93), vec3(0.18, 0.32, 0.62), clamp(motif, 0.0, 1.0));
 		c = mix(vec3(0.62, 0.68, 0.80), tiles, closeby);
+	}
+	// reboco real (Poly Haven): so o claro/escuro, a cor e a do predio
+	if (has_tex) {
+		vec3 pl = texture(tex_plaster, vec2(along, wpos.y) / 2.5).rgb;
+		float lum = dot(pl, vec3(0.299, 0.587, 0.114));
+		c *= clamp(lum / 0.70, 0.65, 1.2);
 	}
 	// sujidade: escorridos verticais e mais escuro junto ao chao
 	float streak = vnoise(vec2(along * 2.5, wpos.y * 0.12));
@@ -688,6 +756,9 @@ void fragment() {
 	vec3 tile = vec3(0.60, 0.29, 0.19) * (0.82 + 0.18 * step(0.5, fract(wpos.x * 2.5 + wpos.z * 0.3)));
 	tile *= 0.85 + 0.25 * hash(floor(wpos.xz * 0.05));
 	tile *= 0.9 + 0.1 * step(0.5, fract(wpos.y * 4.0));
+	if (has_tex) {
+		tile = texture(tex_roof, wpos.xz / 3.0 + vec2(0.0, wpos.y / 3.0)).rgb * (0.8 + 0.35 * hash(floor(wpos.xz * 0.05)));
+	}
 	c = mix(c, tile, roof);
 	ALBEDO = c;
 	float glassy = (ground > 0.5) ? shop * wall : win * wall * step(h, 0.85);
@@ -740,6 +811,16 @@ func _add_light_and_environment() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	# Ceu fotografico real (HDR do Poly Haven), se a pasta texturas existir.
+	var hdr_path := "res://texturas/ceu.hdr"
+	if FileAccess.file_exists(hdr_path):
+		var img := Image.load_from_file(hdr_path)
+		if img != null and not img.is_empty():
+			var pano := PanoramaSkyMaterial.new()
+			pano.panorama = ImageTexture.create_from_image(img)
+			pano.energy_multiplier = 1.0
+			sky.sky_material = pano
+			print("Ceu real: sim")
 
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY

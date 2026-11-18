@@ -18,7 +18,8 @@ mas sem passos obscuros. Nao tem dinheiro para pagar colaboradores nem assets.
 ## Como se entrega trabalho
 A utilizadora copia os ficheiros do repositorio (Code -> Download ZIP) para a pasta do projeto
 Godot e escolhe "substituir". Por isso:
-- Todos os `.gd` e `.json` ficam na **raiz** do repositorio, tal como em `res://`.
+- Todos os `.gd` e `.json` ficam na **raiz** do repositorio, tal como em `res://`. Excecao: a pasta
+  `texturas/` (copia-se a pasta inteira; o codigo funciona sem ela, com desenhos por codigo).
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
   `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
@@ -69,6 +70,13 @@ Godot e escolhe "substituir". Por isso:
   deste ambiente (reset no TLS): a utilizadora descarrega no browser e carrega no GitHub.
   Dados (c) OpenStreetMap contributors (ODbL).
 
+- `texturas/` - texturas CC0 do Poly Haven (1K): asfalto (cor/normal/rugosidade), paralelos,
+  reboco (so cor, usado como claro/escuro), telhas, e `ceu.hdr` (carregado com Image.load_from_file
+  para evitar problemas de compressao HDR no Compatibility). O ambiente tem acesso a
+  api.polyhaven.com e dl.polyhaven.org. Ruas tem UV2 em metros + tangentes para o normal map.
+- Tablier: `car.gd` desenha o quadrante numa SubViewport (640x240) posta num QuadMesh atras do
+  volante; alavanca das mudancas em H na consola; painel no ecra so com tecla V ou camara de fora.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,
@@ -101,4 +109,5 @@ Godot e escolhe "substituir". Por isso:
 2. Percursos fixos com nome (ex.: Rossio -> Praca do Comercio): exige descarregar area maior
    no Overpass e atribuir coordenadas.
 3. Prioridades nos cruzamentos (ceder a direita), peoes nas passadeiras, eletricos.
-4. Mais graficos (texturas, mobiliario urbano) - limitado por nao haver assets.
+4. Arte com licenca livre: maos/bracos (Mixamo, conta Adobe gratis) e interior/carro (Sketchfab
+   CC-BY) em .glb, que ela tem de descarregar (login). Mais texturas Poly Haven (fachadas, calcada).
