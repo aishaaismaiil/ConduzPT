@@ -9,6 +9,7 @@ Prototipo em Godot 4.4 (renderer Compatibility).
 - `traffic.gd` - transito.
 - `minimap.gd` - mini-mapa.
 - `fly_camera.gd` - camara livre (quando `Drive Mode` esta desligado).
+- `cidade.tscn` - cena principal (no raiz Node3D com `city_loader.gd`, `Json Path = res://lisboa.json`).
 - `exemplo.json` - cidade minima para testar.
 
 ## Dados de Lisboa
