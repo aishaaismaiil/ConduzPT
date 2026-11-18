@@ -1,0 +1,7 @@
+Poe aqui modelos 3D de carros reais (.glb de preferencia) para o transito.
+Onde: sketchfab.com -> pesquisar (ex.: "Renault Clio", "Peugeot 208", "Fiat 500", "taxi")
+-> filtros: "Downloadable" e licenca "CC Attribution" (ou CC0) -> modelos com menos de 100 mil
+triangulos (o Mac e fraco) -> Download -> formato "GLB".
+Se um carro aparecer virado ao contrario, acrescenta "inverter" ao nome do ficheiro
+(ex.: clio_inverter.glb).
+Licenca CC Attribution: escreve aqui o nome do autor de cada modelo, para os creditos.

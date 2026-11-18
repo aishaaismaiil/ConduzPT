@@ -4,7 +4,7 @@ extends Node3D
 ## MakeHuman e animadas no Mixamo). Sem modelos na pasta, nao aparece ninguem.
 ## Se atropelares alguem: infracao muito grave (multa e pontos), como na vida real.
 
-@export var count: int = 18
+@export var count: int = 10
 
 var guide: Node
 var player: Node3D
@@ -27,7 +27,19 @@ func setup(g: Node, p: Node3D) -> void:
 		if fl.ends_with(".glb") or fl.ends_with(".gltf") or fl.ends_with(".fbx"):
 			var res = load("res://pessoas/" + f)
 			if res is PackedScene:
-				models.append(res)
+				# So serve se tiver animacao de andar (senao fica de bracos abertos, em "T")
+				var test: Node = (res as PackedScene).instantiate()
+				var ap := _find_anim(test)
+				var has_walk := false
+				if ap != null:
+					for nm in ap.get_animation_list():
+						if str(nm).to_lower() != "reset":
+							has_walk = true
+				test.free()
+				if has_walk:
+					models.append(res)
+				else:
+					print("Pessoas: '", f, "' nao tem animacao de andar (descarrega do separador Animations do Mixamo, com 'In Place'). Ignorado.")
 	if models.is_empty():
 		print("Pessoas: 0 (a pasta 'pessoas' nao tem modelos .glb ou .fbx)")
 		return

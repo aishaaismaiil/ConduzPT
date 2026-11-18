@@ -11,14 +11,20 @@ var guide: Node
 var cars: Array = []
 var rng := RandomNumberGenerator.new()
 var debug_timer: float = 0.0
+var car_models: Array = []        # modelos 3D reais da pasta res://carros (PackedScene)
+var model_names: Array = []
 
 
 func setup(g: Node) -> void:
 	guide = g
 	rng.randomize()
+	_load_car_models()
 	for i in range(car_count):
 		var body := _make_body(i)
 		add_child(body)
+		if not car_models.is_empty() and rng.randf() < 0.8:
+			var k := rng.randi_range(0, car_models.size() - 1)
+			_use_model(body, car_models[k], str(model_names[k]))
 		var cruise := rng.randf_range(8.0, 13.0)
 		var c := {
 			"body": body, "a": 0, "b": 0, "t": 0.0,
@@ -29,6 +35,70 @@ func setup(g: Node) -> void:
 		_respawn(c)
 		_place(c, 0.0)   # nunca ficam todos na origem do mundo
 	print("Transito: ", cars.size(), " carros")
+
+
+## Modelos de carros reais (.glb, .gltf ou .fbx) na pasta res://carros (e subpastas, para
+## modelos do Sketchfab em "glTF", que vem numa pasta com scene.gltf).
+func _load_car_models() -> void:
+	var dir := DirAccess.open("res://carros")
+	if dir == null:
+		print("Carros reais: 0 (cria a pasta 'carros' e poe la modelos .glb)")
+		return
+	var files: Array = []
+	for f in dir.get_files():
+		files.append("res://carros/" + f)
+	for sub in dir.get_directories():
+		var d2 := DirAccess.open("res://carros/" + sub)
+		if d2 != null:
+			for f2 in d2.get_files():
+				files.append("res://carros/" + sub + "/" + f2)
+	for path in files:
+		var low := str(path).to_lower()
+		if low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx"):
+			var res = load(str(path))
+			if res is PackedScene:
+				car_models.append(res)
+				model_names.append(low)
+	print("Carros reais: ", car_models.size(), " modelos")
+
+
+## Troca o carro desenhado por codigo por um modelo real: mede-o, poe-no com 4,3 m de comprimento,
+## virado para a frente (-Z), centrado e assente no chao. Se o nome do ficheiro tiver
+## "inverter", roda 180 graus (para modelos que venham virados ao contrario).
+func _use_model(body: Node3D, scene: PackedScene, fname: String) -> void:
+	var inst := scene.instantiate() as Node3D
+	if inst == null:
+		return
+	for c in body.get_children():
+		if c is MeshInstance3D:
+			c.queue_free()
+	body.add_child(inst)
+	var box := _local_aabb(body, inst)
+	if box.size.x > box.size.z:
+		inst.rotation.y = PI / 2.0
+	if fname.contains("inverter"):
+		inst.rotation.y += PI
+	box = _local_aabb(body, inst)
+	var length := maxf(box.size.z, 0.01)
+	var k := 4.3 / length
+	inst.scale = inst.scale * k
+	box = _local_aabb(body, inst)
+	inst.position -= Vector3(box.get_center().x, box.position.y, box.get_center().z)
+
+
+func _local_aabb(body: Node3D, inst: Node3D) -> AABB:
+	var inv := body.global_transform.affine_inverse()
+	var box := AABB()
+	var first := true
+	for c in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = c
+		var b := inv * mi.global_transform * mi.get_aabb()
+		if first:
+			box = b
+			first = false
+		else:
+			box = box.merge(b)
+	return box
 
 
 func _respawn(c: Dictionary) -> void:

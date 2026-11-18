@@ -91,6 +91,13 @@ Godot e escolhe "substituir". Por isso:
   cor da marca (Continente, Pingo Doce, Lidl...), toldo nos cafes/restaurantes, cruz verde nas
   farmacias. Baixa: 1854 lojas; Chelas: 679. Ambos os mapas vem agora da API oficial do OSM
   (bocados juntos com tools/juntar_osm.py); a Baixa usa bbox 38.7040,-9.1480,38.7180,-9.1270.
+- Pasta `carros/`: modelos reais (.glb/.gltf/.fbx, tambem em subpastas) para o TRANSITO
+  (traffic.gd `_use_model`: 80% dos carros, comprimento 4,3 m, eixo maior -> Z, "inverter" no
+  nome roda 180 graus, centrado e no chao). Sketchfab CC-BY em GLB (ela descarrega).
+- Ronda 10: as pessoas apareciam em "T" (ela descarregou a personagem SEM animacao) -> pessoas.gd
+  ignora modelos sem animacao e diz porque na Saida; 10 pessoas. O Auto da qualidade tinha descido
+  para "Baixa" (sem espelhos, imagem pior): agora o Auto nunca desce abaixo de "Media" (so < 22 FPS)
+  e os espelhos ficam sempre.
 - Entrega: dizer-lhe para copiar TUDO o que esta no ZIP e substituir (ela nao quer listas longas).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).

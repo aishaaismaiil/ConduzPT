@@ -81,7 +81,7 @@ func apply() -> void:
 	for n in get_tree().get_nodes_in_group("sign_text"):
 		(n as GeometryInstance3D).visibility_range_end = text_range[level]
 	if car != null:
-		car.set("mirror_allowed", level >= 1)
+		car.set("mirror_allowed", true)   # os espelhos ficam sempre (sao importantes para conduzir)
 		var cam: Camera3D = car.get("cam")
 		if cam != null:
 			cam.far = view + 150.0
@@ -113,7 +113,9 @@ func _process(delta: float) -> void:
 	hold_t -= delta
 	if hold_t > 0.0:
 		return
-	if fps_avg < 28.0 and level > 0:
+	# O modo automatico nunca desce abaixo de "Media" (na "Baixa" o jogo fica feio demais);
+	# a "Baixa" so se escolhe a mao com a tecla F.
+	if fps_avg < 22.0 and level > 1:
 		low_t += delta
 	else:
 		low_t = 0.0
