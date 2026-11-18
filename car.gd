@@ -82,7 +82,7 @@ var hint_t: float = 0.0
 var neutral_t: float = 0.0
 
 # ------------------------------------------------------------- camara
-const DRIVER_POS := Vector3(-0.38, 1.2, 0.35)
+const DRIVER_POS := Vector3(-0.36, 1.24, 0.5)
 var cam: Camera3D
 var driver_view: bool = true
 var look_yaw: float = 0.0
@@ -95,6 +95,12 @@ var mirror_frame: ColorRect
 var mirror_on: bool = true
 var mirror_allowed: bool = true   # o gestor de qualidade desliga-o nos graficos "Baixa"
 var mirror_frame_n: int = 0
+var side_left_vp: SubViewport
+var side_left_cam: Camera3D
+var side_left_frame: ColorRect
+var side_right_vp: SubViewport
+var side_right_cam: Camera3D
+var side_right_frame: ColorRect
 
 # ------------------------------------------------------------- pecas visiveis
 var body: Node3D                # carrocaria + interior + camara (inclina)
@@ -143,6 +149,7 @@ var lp_road: float = 0.0
 var click_env: float = 0.0
 var snd_vol: float = 0.0
 var noise := RandomNumberGenerator.new()
+var sound_on: bool = true
 
 
 func _ready() -> void:
@@ -408,6 +415,41 @@ func _build_mirror() -> void:
 	img.position = Vector2(4.0, 4.0)
 	img.size = Vector2(320.0, 80.0)
 	mirror_frame.add_child(img)
+	var l := _side_mirror(layer)
+	side_left_vp = l[0]
+	side_left_cam = l[1]
+	side_left_frame = l[2]
+	var r := _side_mirror(layer)
+	side_right_vp = r[0]
+	side_right_cam = r[1]
+	side_right_frame = r[2]
+
+
+## Espelho lateral: imagem pequena (poupa a placa grafica), com moldura escura arredondada.
+func _side_mirror(layer: CanvasLayer) -> Array:
+	var svp := SubViewport.new()
+	svp.size = Vector2i(200, 130)
+	svp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	layer.add_child(svp)
+	var scam := Camera3D.new()
+	scam.fov = 38.0
+	scam.near = 0.3
+	scam.far = 200.0
+	svp.add_child(scam)
+	scam.make_current()
+	var frame := ColorRect.new()
+	frame.color = Color(0.04, 0.04, 0.05)
+	frame.size = Vector2(220.0, 148.0)
+	layer.add_child(frame)
+	var img := TextureRect.new()
+	img.texture = svp.get_texture()
+	img.flip_h = true
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_SCALE
+	img.position = Vector2(8.0, 8.0)
+	img.size = Vector2(204.0, 132.0)
+	frame.add_child(img)
+	return [svp, scam, frame]
 
 
 func _label(size: int, parent: Node) -> Label:
@@ -486,7 +528,7 @@ func _build_hud() -> void:
 		+ "G: caixa manual / automática\n" \
 		+ "Q / E (manter): olhar para os lados   B: olhar para trás\n" \
 		+ "C: câmara (dentro / atrás do carro)   M: espelho\n" \
-		+ "V: mostrar também o painel no ecrã\n" \
+		+ "V: mostrar também o painel no ecrã    U: som ligado / desligado\n" \
 		+ "F: qualidade dos gráficos (Auto / Baixa / Média / Alta)\n" \
 		+ "P: novo percurso    T: repor o carro na estrada\n\n" \
 		+ "Para mudar de mudança: carrega Shift, carrega no\n" \
@@ -500,7 +542,7 @@ func _build_sound() -> void:
 	gen.buffer_length = 0.12
 	audio = AudioStreamPlayer.new()
 	audio.stream = gen
-	audio.volume_db = -5.0
+	audio.volume_db = -10.0
 	add_child(audio)
 	audio.play()
 	playback = audio.get_stream_playback() as AudioStreamGeneratorPlayback
@@ -548,6 +590,9 @@ func _input(event: InputEvent) -> void:
 			help_panel.visible = not help_panel.visible
 		KEY_V:
 			hud_on_screen = not hud_on_screen
+		KEY_U:
+			sound_on = not sound_on
+			warn("Som " + ("ligado." if sound_on else "desligado."), 0)
 
 
 func _toggle_engine() -> void:
@@ -683,8 +728,13 @@ func _physics_process(delta: float) -> void:
 		steer_in += 1.0
 	if right:
 		steer_in -= 1.0
-	var max_steer := deg_to_rad(33.0) * (1.0 - 0.8 * clampf(absf(speed) / 22.0, 0.0, 1.0))
-	steer = move_toward(steer, steer_in * max_steer, (0.9 if steer_in != 0.0 else 1.4) * delta)
+	# Direcao mais suave: o volante roda devagar, volta sozinho ao centro e,
+	# a andar depressa, vira bem menos (para nao ir parar a outro sitio).
+	var max_steer := deg_to_rad(32.0) * (1.0 - 0.88 * clampf(absf(speed) / 20.0, 0.0, 1.0))
+	var rate := 0.55 if steer_in != 0.0 else 1.6
+	if steer_in != 0.0 and signf(steer_in) != signf(steer) and absf(steer) > 0.01:
+		rate = 1.2   # a corrigir para o outro lado: mais rapido
+	steer = move_toward(steer, steer_in * max_steer, rate * delta)
 	var yaw_rate := speed / wheelbase * tan(steer)
 	var grip := GRIP * (0.85 if on_cobbles else 1.0)
 	var squeal := 0.0
@@ -724,7 +774,7 @@ func _physics_process(delta: float) -> void:
 	_check_rules(delta, up)
 
 	# Campo de visao parecido com o dos olhos (dentro do carro) e mais largo na camara de fora
-	var base_fov := 62.0 if driver_view else 72.0
+	var base_fov := 70.0 if driver_view else 72.0
 	var extra := 5.0 if driver_view else 14.0
 	cam.fov = lerpf(cam.fov, base_fov + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
 
@@ -857,17 +907,26 @@ func _process(delta: float) -> void:
 	shifter_z = lerpf(shifter_z, gz, clampf(12.0 * delta, 0.0, 1.0))
 	shifter.rotation = Vector3(deg_to_rad(35.0 + 16.0 * shifter_z), 0.0, deg_to_rad(-14.0 * shifter_x))
 
-	# ---- espelho (atualiza dia sim, dia nao: poupa a placa grafica)
+	# ---- espelhos: retrovisor + laterais. So um e atualizado em cada imagem (a vez),
+	# para poupar a placa grafica.
 	var mirror_visible := mirror_on and driver_view and mirror_allowed
 	mirror_frame.visible = mirror_visible
+	side_left_frame.visible = mirror_visible
+	side_right_frame.visible = mirror_visible
 	mirror_frame_n += 1
+	var turn := mirror_frame_n % 3
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if mirror_visible and turn == 0 else SubViewport.UPDATE_DISABLED
+	side_left_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if mirror_visible and turn == 1 else SubViewport.UPDATE_DISABLED
+	side_right_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if mirror_visible and turn == 2 else SubViewport.UPDATE_DISABLED
 	if mirror_visible:
-		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if mirror_frame_n % 2 == 0 else SubViewport.UPDATE_DISABLED
 		mirror_frame.position = Vector2(vp.x / 2.0 - 164.0, 54.0)
 		var local := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 1.5, 1.2))
 		mirror_cam.global_transform = global_transform * local
-	else:
-		mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		# laterais: no sitio dos espelhos do carro, a olhar para tras e um pouco para fora
+		side_left_frame.position = Vector2(16.0, vp.y * 0.5 - 40.0)
+		side_right_frame.position = Vector2(vp.x - 236.0, vp.y * 0.5 - 40.0)
+		side_left_cam.global_transform = global_transform * Transform3D(Basis(Vector3.UP, PI - deg_to_rad(12.0)), Vector3(-1.0, 1.05, -0.5))
+		side_right_cam.global_transform = global_transform * Transform3D(Basis(Vector3.UP, PI + deg_to_rad(12.0)), Vector3(1.0, 1.05, -0.5))
 
 	# ---- piscas (luz e "tic-tac")
 	blink_t += delta
@@ -926,8 +985,10 @@ func _process(delta: float) -> void:
 	_fill_audio()
 
 
-## Som feito por codigo: motor (com harmonicos), pneus a chiar, vento, piso
-## (paralelepipedos fazem barulho), piscas e buzina.
+## Som feito por codigo, suave como num carro normal visto de dentro:
+## o motor e um "ronronar" grave (so sobe de volume com rotacoes altas ou acelerador a fundo),
+## mais um pouco de vento e de estrada. Pneus a chiar, piscas e buzina por cima.
+## Tecla U: ligar / desligar o som.
 func _fill_audio() -> void:
 	if playback == null:
 		return
@@ -937,27 +998,30 @@ func _fill_audio() -> void:
 	var buf := PackedVector2Array()
 	buf.resize(n)
 	var target_vol := 0.0
-	if engine_on:
-		target_vol = 0.10 + 0.20 * throttle
+	if engine_on and sound_on:
+		var rev := clampf((rpm - IDLE_RPM) / (REDLINE - IDLE_RPM), 0.0, 1.0)
+		var eng_load := throttle * (0.6 if clutch or gear == 0 else 1.0)
+		target_vol = 0.035 + 0.05 * eng_load + 0.07 * rev * rev
 	var f_eng := maxf(rpm, 1.0) / 60.0 * 2.0 / MIX_RATE   # 4 cilindros: 2 explosoes por volta
 	var v := absf(speed)
-	var wind_amp := 0.12 * clampf(v / 30.0, 0.0, 1.0) * clampf(v / 30.0, 0.0, 1.0)
-	var road_amp := (0.10 if on_cobbles else 0.025) * clampf(v / 12.0, 0.0, 1.0)
-	var squeal_amp := 0.14 * slip
-	var horn_amp := 0.14 if horn else 0.0
-	var thr := throttle
+	var on := 1.0 if sound_on else 0.0
+	var wind_amp := 0.05 * on * clampf(v / 30.0, 0.0, 1.0) * clampf(v / 30.0, 0.0, 1.0)
+	var road_amp := (0.035 if on_cobbles else 0.01) * on * clampf(v / 12.0, 0.0, 1.0)
+	var squeal_amp := 0.07 * slip * on
+	var horn_amp := 0.1 * on if horn else 0.0
+	var rough := 0.04 + 0.12 * throttle
 	for i in range(n):
-		snd_vol += (target_vol - snd_vol) * 0.002
+		snd_vol += (target_vol - snd_vol) * 0.0015
 		ph_engine = fmod(ph_engine + f_eng, 1.0)
 		ph_sub = fmod(ph_sub + f_eng * 0.5, 1.0)
-		var e := (ph_engine * 2.0 - 1.0) * 0.45 + sin(ph_sub * TAU) * 0.35 + sin(ph_engine * TAU * 2.0) * 0.15
-		e += noise.randf_range(-0.2, 0.2) * thr
-		lp_engine += (e - lp_engine) * 0.2
-		var out := lp_engine * snd_vol
-		# vento e rolamento (ruido filtrado)
+		# grave e redondo: fundamental + meia frequencia + um pouco do dobro (sem "serrote")
+		var e := sin(ph_engine * TAU) * 0.55 + sin(ph_sub * TAU) * 0.35 + sin(ph_engine * TAU * 2.0) * 0.1
 		var rn := noise.randf_range(-1.0, 1.0)
-		lp_wind += (rn - lp_wind) * 0.05
-		lp_road += (rn - lp_road) * 0.015
+		e *= 1.0 + rn * rough * 0.5
+		lp_engine += (e - lp_engine) * 0.08
+		var out := lp_engine * snd_vol
+		lp_wind += (rn - lp_wind) * 0.03
+		lp_road += (rn - lp_road) * 0.01
 		out += lp_wind * wind_amp + lp_road * road_amp * 4.0
 		if squeal_amp > 0.001:
 			ph_squeal = fmod(ph_squeal + (820.0 + sin(float(i) * 0.01) * 40.0) / MIX_RATE, 1.0)
@@ -965,9 +1029,9 @@ func _fill_audio() -> void:
 		if horn_amp > 0.0:
 			ph_horn1 = fmod(ph_horn1 + 410.0 / MIX_RATE, 1.0)
 			ph_horn2 = fmod(ph_horn2 + 512.0 / MIX_RATE, 1.0)
-			out += (signf(ph_horn1 - 0.5) + signf(ph_horn2 - 0.5)) * 0.5 * horn_amp
+			out += (sin(ph_horn1 * TAU) + sin(ph_horn2 * TAU)) * 0.5 * horn_amp
 		if click_env > 0.001:
-			out += rn * click_env * 0.25
-			click_env *= 0.993
+			out += rn * click_env * 0.12 * on
+			click_env *= 0.99
 		buf[i] = Vector2(out, out)
 	playback.push_buffer(buf)

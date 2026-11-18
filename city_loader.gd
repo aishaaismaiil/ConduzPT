@@ -23,6 +23,7 @@ extends Node3D
 const CHUNK: float = 160.0
 
 const TerrainScript := preload("res://terrain.gd")
+const CarMesh := preload("res://car_mesh.gd")
 var ter = TerrainScript.new()      # alturas reais (colinas); sem dados, tudo plano
 var sun: DirectionalLight3D
 var env: Environment
@@ -213,6 +214,8 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	_add_areas(data.get("areas", []))
 	_add_paths(data.get("paths", []))
 	_add_roads(data["roads"], data.get("crossings", []))
+	if street_furniture:
+		_add_parked_cars(data["roads"])
 	_add_trams_rails(data.get("trams", []))
 	_add_buildings(data["buildings"])
 	_commit_layers()
@@ -242,6 +245,11 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 			tram_node.call("setup", data.get("trams", []), road_height, player)
 			if guide != null:
 				guide.set("trams", tram_node)
+		if player != null and guide != null:
+			var people := Node3D.new()
+			people.set_script(load("res://pessoas.gd"))
+			add_child(people)
+			people.call("setup", guide, player)
 	else:
 		_add_fly_camera()
 	var q := Node.new()
@@ -563,6 +571,85 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 				for sd in [-1.0, 1.0]:
 					var bp: Vector2 = q0 + su * float(lon) + sn * (hw + 0.45) * float(sd)
 					bollard_spots.append(Transform3D(Basis(), Vector3(bp.x, ter.h(bp.x, bp.y) + road_height - 0.1 + 0.45, bp.y)))
+
+
+## Carros estacionados nas ruas residenciais (meio em cima do passeio, como em Lisboa).
+## Poucos modelos diferentes, desenhados com MultiMesh por bloco: pesa pouco.
+func _add_parked_cars(roads: Array) -> void:
+	var colors: Array[Color] = [Color(0.55, 0.56, 0.58), Color(0.85, 0.86, 0.87), Color(0.06, 0.06, 0.07),
+		Color(0.30, 0.31, 0.33), Color(0.10, 0.17, 0.35), Color(0.55, 0.06, 0.06)]
+	var variants: Array = []
+	for i in range(6):
+		var kind: int = CarMesh.HATCH if i % 2 == 0 else CarMesh.SEDAN
+		var info: Dictionary = CarMesh.build_car(kind, colors[i], colors[i], true)
+		variants.append(info["mesh"])
+	var spots: Array = []
+	for i in range(variants.size()):
+		var empty: Array[Transform3D] = []
+		spots.append(empty)
+	# pontas de rua que sao cruzamentos (nao se estaciona perto delas)
+	var uses: Dictionary = {}
+	for road in roads:
+		for p in road["points"]:
+			var key := Vector2i(roundi(float(p[0]) * 10.0), roundi(float(p[1]) * 10.0))
+			uses[key] = int(uses.get(key, 0)) + 1
+	var count := 0
+	for road in roads:
+		var hw := str(road.get("highway", ""))
+		if not (hw in ["residential", "tertiary", "unclassified", "living_street", "secondary"]):
+			continue
+		if bool(road.get("roundabout", false)):
+			continue
+		var width: float = float(road["width"])
+		if width < 6.0:
+			continue
+		var half := width / 2.0
+		var oneway := bool(road.get("oneway", false))
+		var pts: Array = road["points"]
+		for i in range(pts.size() - 1):
+			var a := Vector2(pts[i][0], pts[i][1])
+			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+			var seg := a.distance_to(b)
+			if seg < 16.0:
+				continue
+			var u := (b - a) / seg
+			var nrm := Vector2(-u.y, u.x)
+			var ka := Vector2i(roundi(a.x * 10.0), roundi(a.y * 10.0))
+			var kb := Vector2i(roundi(b.x * 10.0), roundi(b.y * 10.0))
+			var s0 := 12.0 if int(uses.get(ka, 0)) >= 2 else 4.0
+			var s1 := seg - (12.0 if int(uses.get(kb, 0)) >= 2 else 4.0)
+			for sd in [1.0, -1.0]:
+				var side: float = sd
+				var s := s0
+				while s < s1:
+					var r := absf(sin(a.x * 3.1 + a.y * 1.7 + s * 0.91 + side * 5.0))
+					if r > 0.38:   # ha lugares vazios
+						var c := a + u * s + nrm * side * (half + 0.45)
+						# na faixa da direita viram para a frente; do outro lado, ao contrario
+						var f := u if (side > 0.0 or oneway) else -u
+						var yaw := atan2(-f.x, -f.y)
+						var v := int(r * 1000.0) % variants.size()
+						var arr: Array[Transform3D] = spots[v]
+						arr.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, ter.h(c.x, c.y) + road_height - 0.02, c.y)))
+						count += 1
+					s += 5.6
+			if count > 3500:
+				break
+		if count > 3500:
+			break
+	var solid := StaticBody3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.8, 1.4, 4.2)
+	for i in range(variants.size()):
+		var arr: Array[Transform3D] = spots[i]
+		_add_multimesh_chunked(variants[i], null, arr, [])
+		for t in arr:
+			var cs := CollisionShape3D.new()
+			cs.shape = box
+			cs.transform = t.translated_local(Vector3(0.0, 0.8, 0.0))
+			solid.add_child(cs)
+	add_child(solid)
+	print("Carros estacionados: ", count)
 
 
 ## Passadeira: riscas brancas de 3 m, paralelas a rua, ao longo da largura.

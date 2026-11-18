@@ -1,0 +1,9 @@
+Poe aqui modelos 3D de pessoas (.fbx ou .glb) com animacao de andar.
+O jogo usa todos os que estiverem nesta pasta e mete-os a andar nos passeios.
+
+Caminho gratuito:
+1. MakeHuman (makehumancommunity.org): criar a pessoa e moldar cara/corpo; exportar .fbx
+2. Mixamo (mixamo.com, conta Adobe gratis): carregar o .fbx, escolher a animacao "Walking"
+   com a opcao "In Place" ligada, descarregar em FBX ("With Skin").
+3. Copiar o .fbx para esta pasta.
+(Tambem se podem usar as personagens prontas do proprio Mixamo.)

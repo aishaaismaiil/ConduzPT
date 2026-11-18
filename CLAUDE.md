@@ -24,7 +24,7 @@ Godot e escolhe "substituir". Por isso:
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
   `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
   `res://trams.gd`, `res://quality.gd`, `res://menu.gd`, `res://chelas.json`, `res://terrain.gd`,
-  `res://chelas_alturas.bin`, `res://lisboa_alturas.bin`).
+  `res://chelas_alturas.bin`, `res://lisboa_alturas.bin`, `res://pessoas.gd`; pasta `pessoas/`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
@@ -77,6 +77,14 @@ Godot e escolhe "substituir". Por isso:
   inclinacao, gravidade nas subidas, descai sem travao de mao e o motor vai abaixo), traffic.gd,
   trams.gd, traffic_lights.gd, street_signs.gd, route_guide.gd (linha amarela, marcador, T).
   Terrain3D 1.0.2 esta instalado no projeto dela mas ainda NAO e usado (ideia para o PC fixo).
+- `pessoas.gd` - peoes nos passeios com modelos de `res://pessoas/` (.fbx/.glb, ex. MakeHuman ->
+  Mixamo "Walking" In Place). Escala automatica pela altura, animacao em loop, atropelamento =
+  multa 500 EUR e -100 pontos. Sem modelos, nao aparece ninguem (diz isso na Saida).
+- Carros estacionados (city_loader `_add_parked_cars`): ruas residential/tertiary/... com >= 6 m,
+  meio no passeio (half + 0.45), MultiMesh por bloco + caixas de colisao num StaticBody3D.
+- car.gd ronda 9: som muito mais suave (senos graves, -10 dB, tecla U desliga), direcao menos
+  sensivel e com retorno ao centro, camara mais atras (z 0.5) e FOV 70, espelhos laterais
+  (SubViewports 200x130, atualizados a vez com o retrovisor).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
