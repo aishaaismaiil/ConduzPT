@@ -23,7 +23,7 @@ Godot e escolhe "substituir". Por isso:
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
   `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
-  `res://trams.gd`, `res://quality.gd`, `res://menu.gd`).
+  `res://trams.gd`, `res://quality.gd`, `res://menu.gd`, `res://chelas.json`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
@@ -114,10 +114,14 @@ Godot e escolhe "substituir". Por isso:
   ser o simulador que faz cumprir o Codigo da Estrada em ruas reais (multas, pontos).
 - Voz do instrutor: so funciona se o macOS tiver voz portuguesa instalada (ela nao tem espaco).
 
-- PEDIDO ATUAL: zona de Chelas (escola de conducao/exames, rotunda perto do Continente com varias
-  faixas). Pergunta em `tools/overpass_chelas.txt` (bbox 38.7380,-9.1300,38.7700,-9.0900); ela
-  descarrega no browser (overpass.private.coffee) e carrega no GitHub; converter com
-  `--bbox 38.7380,-9.1300,38.7700,-9.0900` para `chelas.json` (o menu deteta-o).
+- `chelas.json` FEITO (3,5 x 3,5 km: Chelas, Olivais, Marvila, Bela Vista, Expo; 3197 ruas, 3751
+  edificios, 249 semaforos, 1072 passadeiras, 78 STOP/cedencia, 100 troços de rotunda, Tejo;
+  escolas: "Escola de Conducao da Bela Vista" e "Escola de Conducao Seguranca Maxima Expo";
+  Continente, Lidl, Pingo Doce). Os servidores Overpass nao funcionaram (nem para ela no browser):
+  usar a API oficial (api.openstreetmap.org, permitida no ambiente) em bocados de 0.008 x 0.0064
+  graus, juntar com `tools/juntar_osm.py` e converter com
+  `--bbox 38.7380,-9.1300,38.7700,-9.0900`. Centro de exames do IMT nao aparece no OSM.
+- Ela pensou em mudar para Unity/Unreal; recomendei ficar no Godot (o limite e a arte e o Mac).
 - Ela quer realismo "como os olhos": pessoas realistas e maos exigem modelos (Mixamo/Sketchfab).
 
 ## Proximos passos (ideias, por ordem)

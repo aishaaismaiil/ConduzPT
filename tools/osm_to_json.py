@@ -139,6 +139,8 @@ POI_KINDS = {
 
 
 def poi_kind(tags):
+    if "escola de condução" in tags.get("name", "").lower():
+        return "escola de condução"
     for (k, v), label in POI_KINDS.items():
         if tags.get(k) == v and tags.get("name"):
             return label
@@ -416,6 +418,7 @@ def convert(elements, water_elements, bbox):
     seen = set()
     uniq = []
     # escolas de conducao e outros pontos de interesse ficam primeiro na lista
+    pois.sort(key=lambda q: 0 if q["kind"] == "escola de condução" else 1)
     for pl in pois + places:
         if pl["name"].split(" ")[0] in ("Beco", "Pátio", "Rua", "Travessa", "Calçada", "Escadinhas"):
             continue
