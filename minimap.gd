@@ -39,8 +39,8 @@ func _draw() -> void:
 
 	if guide.traffic != null:
 		for tc in guide.traffic.cars:
-			var bp: Vector3 = (tc["body"] as Node3D).position
-			var toff := Vector2(bp.x, bp.z) - cp
+			var tp: Vector2 = tc["pos"]
+			var toff := tp - cp
 			draw_circle(c + Vector2(toff.dot(r), -toff.dot(f)) * k, 3.5, Color(0.35, 0.65, 1.0))
 
 	var car_shape := PackedVector2Array([c + Vector2(0, -9), c + Vector2(-6, 7), c + Vector2(6, 7)])

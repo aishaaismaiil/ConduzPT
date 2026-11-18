@@ -22,11 +22,11 @@ func setup(g: Node) -> void:
 		var c := {
 			"body": body, "a": 0, "b": 0, "t": 0.0,
 			"speed": cruise, "cruise": cruise, "stuck": 0.0,
-			"pos": Vector2.ZERO, "dir": Vector2(0.0, -1.0),
+			"pos": Vector2.ZERO, "dir": Vector2(0.0, -1.0), "yaw": 0.0,
 		}
 		cars.append(c)
 		_respawn(c)
-		_place(c)   # nunca ficam todos na origem do mundo
+		_place(c, 0.0)   # nunca ficam todos na origem do mundo
 	print("Transito: ", cars.size(), " carros")
 
 
@@ -77,7 +77,10 @@ func _make_body(i: int) -> AnimatableBody3D:
 		Color(0.6, 0.6, 0.65),
 	]
 	var body := AnimatableBody3D.new()
-	body.sync_to_physics = true
+	# IMPORTANTE: sync_to_physics tem de estar desligado. Ligado, o Godot repoe
+	# o corpo na ultima posicao "fisica" sempre que o mudamos por codigo, e os
+	# carros ficavam todos parados na origem do mundo (um so ponto no mini-mapa).
+	body.sync_to_physics = false
 
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -139,16 +142,24 @@ func _pick_next(node: int, from: int) -> int:
 	return int(filtered[rng.randi_range(0, filtered.size() - 1)])
 
 
-func _place(c: Dictionary) -> void:
+## Poe o carro no sitio certo do troco a->b. Com delta = 0 roda de imediato;
+## com delta > 0 a rotacao e suavizada (nao "salta" nas curvas).
+func _place(c: Dictionary, delta: float) -> void:
 	var pa: Vector2 = guide.id_to_pos[int(c["a"])]
 	var pb: Vector2 = guide.id_to_pos[int(c["b"])]
 	var f := (pb - pa).normalized()
+	if f == Vector2.ZERO:
+		f = c["dir"]
 	var pos := pa + f * float(c["t"]) + Vector2(-f.y, f.x) * lane_offset
+	var target_yaw := atan2(-f.x, -f.y)
+	var yaw: float = target_yaw
+	if delta > 0.0:
+		yaw = lerp_angle(float(c["yaw"]), target_yaw, clampf(delta * 8.0, 0.0, 1.0))
 	var body: Node3D = c["body"]
-	body.position = Vector3(pos.x, 0.3, pos.y)
-	body.rotation.y = atan2(-f.x, -f.y)
+	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, guide.road_height, pos.y))
 	c["pos"] = pos
 	c["dir"] = f
+	c["yaw"] = yaw
 
 
 func _physics_process(delta: float) -> void:
@@ -165,8 +176,14 @@ func _physics_process(delta: float) -> void:
 			var kp: Vector2 = ck["pos"]
 			if kp.distance_to(pp) < 150.0:
 				near_count += 1
+		var moving := 0
+		for k in range(cars.size()):
+			var cm: Dictionary = cars[k]
+			if float(cm["speed"]) > 1.0:
+				moving += 1
 		var c0: Dictionary = cars[0]
-		print("[transito] carros a menos de 150 m: ", near_count, " | carro 0: pos=", c0["pos"], " vel=", snappedf(float(c0["speed"]), 0.1), " troco=", c0["a"], "->", c0["b"])
+		var b0: Node3D = c0["body"]
+		print("[transito] perto (<150 m): ", near_count, " | a andar: ", moving, "/", cars.size(), " | carro 0: pos=", c0["pos"], " corpo=", Vector2(b0.global_position.x, b0.global_position.z), " vel=", snappedf(float(c0["speed"]), 0.1))
 	for i in range(cars.size()):
 		var c: Dictionary = cars[i]
 		var pos: Vector2 = c["pos"]
@@ -207,10 +224,10 @@ func _physics_process(delta: float) -> void:
 				break
 			c["a"] = c["b"]
 			c["b"] = nxt
-		_place(c)
+		_place(c, delta)
 
 		# Se ficou preso ou ficou longe demais, volta a nascer perto de ti.
 		var np: Vector2 = c["pos"]
 		if float(c["stuck"]) > 8.0 or np.distance_to(pp) > 380.0:
 			_respawn(c)
-			_place(c)
+			_place(c, 0.0)
