@@ -2,7 +2,8 @@ extends CanvasLayer
 ## Instrutor do ConduzPT (prototipo): escolhe um destino, calcula o percurso
 ## pelas ruas reais, da instrucoes no ecra (e por voz, se houver voz
 ## portuguesa no sistema), conta pontos e recalcula se te perderes.
-## Teclas: R = novo percurso, T = repor o carro no percurso.
+## Teclas: P = novo percurso, T = repor o carro no percurso.
+## Verifica tambem o pisca antes de cada curva e soma as infracoes do carro.
 
 var car: Node3D
 var world: Node3D
@@ -34,6 +35,8 @@ var route_time: float = 0.0
 var speeding_time: float = 0.0
 var off_route_time: float = 0.0
 var crashes_at_start: int = 0
+var penalty_at_start: int = 0
+var said_blink: bool = false
 var score: int = 0
 
 var minimap: Control
@@ -146,7 +149,7 @@ func _build_hud() -> void:
 	_style_label(score_label, 28)
 	add_child(score_label)
 	help_label = Label.new()
-	help_label.text = "R: novo percurso   T: repor o carro   Espaço: travão de mão   C: câmara   Q/E: olhar   X: trás   M: espelho"
+	help_label.text = "H: ver todas as teclas    P: novo percurso    T: repor o carro"
 	_style_label(help_label, 16)
 	add_child(help_label)
 	minimap = Control.new()
@@ -182,6 +185,13 @@ func _turn_text(ang: float) -> String:
 	return "vire ligeiramente à " + side
 
 
+## -1 = precisa do pisca esquerdo, 1 = direito, 0 = nao precisa.
+func _blink_needed(text: String) -> int:
+	if text.begins_with("vire"):
+		return -1 if text.contains("esquerda") else 1
+	return 0
+
+
 func _new_route() -> void:
 	if route_mesh != null:
 		route_mesh.queue_free()
@@ -199,6 +209,8 @@ func _new_route() -> void:
 	off_route_time = 0.0
 	route_len = 0.0
 	crashes_at_start = int(car.get("crashes"))
+	penalty_at_start = int(car.get("penalty"))
+	said_blink = false
 	route_pts = PackedVector2Array()
 	route_ids = PackedInt64Array()
 
@@ -340,7 +352,7 @@ func _process(delta: float) -> void:
 	minimap.position = Vector2(vp.x - 234.0, 18.0)
 	minimap.queue_redraw()
 
-	var r_down := Input.is_physical_key_pressed(KEY_R)
+	var r_down := Input.is_physical_key_pressed(KEY_P)
 	if r_down and not r_was_down:
 		_new_route()
 	r_was_down = r_down
@@ -388,6 +400,11 @@ func _process(delta: float) -> void:
 	if not is_last and not said_far and d < 160.0:
 		said_far = true
 		_say("Daqui a %d metros, %s" % [int(round(d / 10.0)) * 10, text])
+	# Pisca: lembra a tempo e tira pontos se fizer a curva sem ele.
+	var need := _blink_needed(text)
+	if not is_last and need != 0 and not said_blink and d < 55.0 and int(car.get("blinker")) != need:
+		said_blink = true
+		car.call("warn", "Ligue o pisca para a " + ("esquerda (Z)" if need == -1 else "direita (X)") + ".", 0)
 	if not is_last and not said_near and d < 35.0:
 		said_near = true
 		_say("Agora, " + text)
@@ -398,12 +415,16 @@ func _process(delta: float) -> void:
 			var crashes := int(car.get("crashes")) - crashes_at_start
 			var par := route_len / 9.0
 			var time_bonus := clampi(int((par - route_time) * 2.0), 0, 100)
-			var pts := maxi(0, 100 + time_bonus - crashes * 20 - int(speeding_time) * 3)
+			var faults := int(car.get("penalty")) - penalty_at_start
+			var pts := maxi(0, 100 + time_bonus - crashes * 20 - int(speeding_time) * 3 - faults)
 			score += pts
-			info_label.text = "Chegou ao destino!\nTempo %d:%02d   Batidas %d\n+%d pontos" % [floori(secs / 60.0), secs % 60, crashes, pts]
+			info_label.text = "Chegou ao destino!\nTempo %d:%02d   Batidas %d   Infrações -%d\n+%d pontos" % [floori(secs / 60.0), secs % 60, crashes, faults, pts]
 			_say("Chegou ao seu destino.")
 			arrived_timer = 7.0
 		else:
+			if need != 0 and int(car.get("blinker")) != need:
+				car.call("warn", "Fez a curva sem pisca!", 10)
 			step_i += 1
 			said_far = false
 			said_near = false
+			said_blink = false

@@ -4,10 +4,11 @@ Prototipo em Godot 4.4 (renderer Compatibility).
 
 ## Ficheiros (todos na raiz do projeto Godot, em `res://`)
 - `city_loader.gd` - le o JSON e constroi a cidade (ruas, passeios, edificios, arvores, ceu) e cria o carro e o instrutor. Vai no no raiz (Node3D) da cena.
-- `car.gd` - carro (colisoes, camara). Criado por codigo.
+- `car.gd` - carro (motor, mudancas, embraiagem, piscas, cinto, camara do condutor, espelho). Criado por codigo. Tecla H mostra todas as teclas.
 - `route_guide.gd` - instrutor: percurso, instrucoes, mini-mapa, pontos.
 - `traffic.gd` - transito.
 - `minimap.gd` - mini-mapa.
+- `street_signs.gd` - placas com os nomes das ruas e sinais de transito.
 - `fly_camera.gd` - camara livre (quando `Drive Mode` esta desligado).
 - `cidade.tscn` - cena principal (no raiz Node3D com `city_loader.gd`, `Json Path = res://lisboa.json`).
 - `exemplo.json` - cidade minima para testar.

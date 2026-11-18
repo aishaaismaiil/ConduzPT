@@ -21,21 +21,29 @@ Godot e escolhe "substituir". Por isso:
 - Todos os `.gd` e `.json` ficam na **raiz** do repositorio, tal como em `res://`.
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
-  `res://fly_camera.gd`).
+  `res://fly_camera.gd`, `res://street_signs.gd`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
 ## Ficheiros
 - `cidade.tscn` - cena principal: Node3D com `city_loader.gd`, `Json Path = res://lisboa.json`.
-- `city_loader.gd` - le o JSON; cria chao, ruas, passeios, linha tracejada, edificios (shader com
-  janelas, normais planas), arvores (MultiMesh), ceu, luz, colisoes dos edificios; cria o carro
-  e o instrutor.
-- `car.gd` - CharacterBody3D (modo FLOATING), camara, colisoes, contador de batidas, `place_at()`.
-- `route_guide.gd` - grafo das ruas (AStar2D), percurso, instrucoes, voz (TTS), HUD, pontos,
-  recalculo se sair do percurso. Teclas R (novo percurso) e T (repor o carro).
+- `city_loader.gd` - le o JSON; cria chao, ruas (shader de asfalto), passeios (shader de calcada
+  portuguesa), marcas (tracejado, bermas, passadeiras), edificios (shader pombalino: janelas,
+  cornijas, res-do-chao, telhados de telha), arvores e candeeiros (MultiMesh), placas, ceu, luz,
+  MSAA 2x (export `antialiasing`), colisoes; cria o carro e o instrutor.
+- `car.gd` - CharacterBody3D (modo FLOATING). Conducao realista: motor (I), embraiagem (Shift),
+  mudancas 1-5/R/N, caixa automatica (G), cinto (K), travao de mao (Espaco, alterna), piscas (Z/X),
+  rpm e som do motor (AudioStreamGenerator), o motor vai abaixo. Camara do condutor (C troca),
+  olhar Q/E/B, espelho retrovisor (M), painel, lista "antes de arrancar", ajuda (H).
+  `penalty` (pontos perdidos), `blinker`, `warn(msg, pts)`, `place_at()`.
+- `route_guide.gd` - grafo das ruas (AStar2D), percurso, instrucoes, voz (TTS, so se a opcao do
+  projeto estiver ligada), HUD, pontos, verifica o pisca nas curvas, soma `car.penalty`,
+  recalculo se sair do percurso. Teclas P (novo percurso) e T (repor o carro).
 - `traffic.gd` - carros IA (AnimatableBody3D) que seguem o grafo, pela direita, travam se houver
   alguem a frente.
 - `minimap.gd` - mini-mapa.
+- `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
+  Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
 - `lisboa.json` / `exemplo.json` - dados. `tools/osm_to_json.py` converte OSM XML em JSON
   (x = este, z = sul; norte = -Z). Dados (c) OpenStreetMap contributors (ODbL).
@@ -53,13 +61,12 @@ Godot e escolhe "substituir". Por isso:
 ## Estado e problemas conhecidos
 - Funciona: cidade de Lisboa (Baixa, 130 ruas, 657 edificios), carro, colisoes, instrutor,
   mini-mapa, pontos, arvores, ceu.
-- **Por resolver**: os carros do transito nao se veem a circular; no mini-mapa aparece um unico
-  ponto azul (provavelmente todos parados no mesmo sitio). `traffic.gd` escreve diagnostico na
-  Saida de 3 em 3 segundos ("[transito] ...") para perceber porque.
+- Transito corrigido (era `sync_to_physics = true` no AnimatableBody3D, que prendia os carros
+  na origem). `traffic.gd` ainda escreve diagnostico "[transito] ..." de 3 em 3 s.
+- A conducao realista, os graficos novos e as placas ainda nao foram confirmados pela utilizadora.
 - Voz do instrutor: so funciona se o macOS tiver voz portuguesa instalada (ela nao tem espaco).
 
 ## Proximos passos (ideias, por ordem)
-1. Corrigir o transito.
 2. Percursos fixos com nome (ex.: Rossio -> Praca do Comercio): exige descarregar area maior
    no Overpass e atribuir coordenadas.
 3. Semaforos e prioridades nos cruzamentos.
