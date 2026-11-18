@@ -143,6 +143,7 @@ func _name_plate(pos: Vector2, face: Vector2, nm: String) -> void:
 		lbl.visibility_range_end = TEXT_RANGE
 		lbl.position = Vector3(pos.x + f.x * 0.04, y, pos.y + f.y * 0.04)
 		lbl.rotation.y = atan2(f.x, f.y)
+		lbl.add_to_group("sign_text")
 		add_child(lbl)
 
 
@@ -167,6 +168,7 @@ func _round_sign(pos: Vector2, face: Vector2, kind: String) -> void:
 		lbl.visibility_range_end = TEXT_RANGE
 		lbl.position = c + Vector3(face.x, 0.0, face.y) * 0.04
 		lbl.rotation.y = atan2(face.x, face.y)
+		lbl.add_to_group("sign_text")
 		add_child(lbl)
 
 

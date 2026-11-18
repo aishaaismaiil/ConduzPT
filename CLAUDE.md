@@ -21,17 +21,30 @@ Godot e escolhe "substituir". Por isso:
 - Todos os `.gd` e `.json` ficam na **raiz** do repositorio, tal como em `res://`.
 - Nunca renomear nem mover ficheiros sem avisar (os scripts carregam-se uns aos outros por
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
-  `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`).
+  `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
+  `res://trams.gd`, `res://quality.gd`).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
 ## Ficheiros
 - `cidade.tscn` - cena principal: Node3D com `city_loader.gd`, `Json Path = res://lisboa.json`.
-- `city_loader.gd` - le o JSON; cria chao, ruas (shader de asfalto), passeios (shader de calcada
-  portuguesa), marcas (tracejado, bermas, passadeiras), edificios (shader pombalino: janelas,
-  cornijas, res-do-chao, telhados de telha), arvores e candeeiros (MultiMesh), placas, ceu, luz,
-  MSAA 2x (export `antialiasing`), colisoes; cria o carro e o instrutor.
-- `car.gd` - CharacterBody3D (modo FLOATING). Conducao realista: motor (I), embraiagem (Shift),
+- `city_loader.gd` - le o JSON; cidade em BLOCOS de 160 m (camadas `_st(camada, ponto)` ->
+  uma malha por bloco, grupos "chunk"/"chunk_far" com visibility_range; rasos sem sombra).
+  Ruas com UV (UV.x -1..1 de berma a berma, UV.y metros) para marcas de pneus/valetas; lancis;
+  calcada; paralelepipedos; edificios com cornijas, telhados de 4 aguas (convexos pequenos),
+  estilos no alfa da cor (azulejos 0.35, varandas 0.75), vidro com reflexo; ceu com nuvens
+  (NoiseTexture2D no sky_cover), ACES; arvores com copa fofa e jacarandas; candeeiros e
+  pilaretes (MultiMesh por bloco); cria carro, instrutor, eletricos e o gestor de qualidade.
+- `car_mesh.gd` - modelos por codigo (sem assets): `build_car(tipo, cor, cor_tejadilho, rodas)`
+  (HATCH/SEDAN/VAN/TAXI, loft de secoes, 1 malha com 1 superficie por material), `build_wheel()`,
+  `build_tram()`. Triangulos virados para fora com `tri(..., inside)` (frente = sentido horario).
+- `trams.gd` - eletricos amarelos nas linhas reais (grafo proprio), `positions()` para o transito.
+- `quality.gd` - graficos Auto/Baixa/Media/Alta (tecla F): escala 3D, MSAA, sombras, nevoeiro,
+  distancias de visao, espelho. Auto baixa se < 28 FPS.
+- `car.gd` - CharacterBody3D (modo FLOATING), carrocaria de car_mesh.gd num no `body` que inclina
+  (molas: arfagem/rolamento), rodas que giram/viram, aderencia lateral (GRIP, pneus chiam),
+  trepidacao nos paralelepipedos (`guide.cur_surface`), ponteiros 3D no tablier, buzina (Enter),
+  som por buffer (motor com harmonicos, vento, piso, pneus, buzina). Motor (I), embraiagem (Shift),
   mudancas 1-5/R/N, caixa automatica (G), cinto (K), travao de mao (Espaco, alterna), piscas (Z/X),
   rpm e som do motor (AudioStreamGenerator), o motor vai abaixo. Camara do condutor (C troca),
   olhar Q/E/B, espelho retrovisor (M), painel, lista "antes de arrancar", ajuda (H).
@@ -76,8 +89,9 @@ Godot e escolhe "substituir". Por isso:
   ruas perto, placas de nome no maximo 1 por rua a cada 120 m.
 - Transito corrigido (era `sync_to_physics = true` no AnimatableBody3D, que prendia os carros
   na origem). `traffic.gd` ainda escreve diagnostico "[transito] ..." de 3 em 3 s.
-- A conducao realista, os graficos novos, as placas, semaforos e multas ainda nao foram
-  confirmados pela utilizadora (o 1.o erro, `sqrtf`, ja foi corrigido).
+- Ela confirmou que o mapa real funciona mas estava LENTO ("legado"): esta ronda dividiu a cidade
+  em blocos e criou quality.gd. Carro novo, eletricos e graficos novos ainda nao confirmados.
+- Referencia visual pedida: American Truck Simulator / BeamNG (dentro do possivel numa UHD 617).
 - Correr o Godot aqui (binario descarregado) foi bloqueado pelas regras da sessao: nao insistir.
 - Objetivo do jogo (opiniao do Reddit): ATS/BeamNG nao fazem cumprir regras; o ConduzPT deve
   ser o simulador que faz cumprir o Codigo da Estrada em ruas reais (multas, pontos).

@@ -1,4 +1,5 @@
 extends Node3D
+const CarMesh := preload("res://car_mesh.gd")
 ## Transito: carros que andam pelas ruas reais, pela direita, respeitando
 ## os sentidos unicos. Travam se houver um carro (ou tu) a frente.
 ## Sao solidos: se bateres neles, conta como batida.
@@ -68,64 +69,42 @@ func _respawn(c: Dictionary) -> void:
 
 
 func _make_body(i: int) -> AnimatableBody3D:
+	# Cores reais de carros (muitos cinzentos, brancos e pretos) e taxis de Lisboa.
 	var palette: Array[Color] = [
-		Color(0.15, 0.35, 0.75),
-		Color(0.9, 0.9, 0.9),
-		Color(0.15, 0.15, 0.17),
-		Color(0.85, 0.7, 0.1),
-		Color(0.2, 0.55, 0.3),
-		Color(0.6, 0.6, 0.65),
+		Color(0.55, 0.56, 0.58), Color(0.85, 0.86, 0.87), Color(0.06, 0.06, 0.07), Color(0.30, 0.31, 0.33),
+		Color(0.10, 0.17, 0.35), Color(0.55, 0.06, 0.06), Color(0.72, 0.72, 0.70), Color(0.20, 0.30, 0.22),
 	]
+	var r := rng.randf()
+	var kind: int = CarMesh.SEDAN
+	if r < 0.35:
+		kind = CarMesh.HATCH
+	elif r < 0.45:
+		kind = CarMesh.VAN
+	elif r < 0.55:
+		kind = CarMesh.TAXI
+	var paint: Color = palette[i % palette.size()]
+	var roof := paint
+	if kind == CarMesh.TAXI:
+		paint = Color(0.04, 0.04, 0.045)
+		roof = Color(0.08, 0.32, 0.18)
+	elif kind == CarMesh.VAN:
+		paint = Color(0.9, 0.9, 0.9)
+		roof = paint
+	var info: Dictionary = CarMesh.build_car(kind, paint, roof, true)
 	var body := AnimatableBody3D.new()
-	# IMPORTANTE: sync_to_physics tem de estar desligado. Ligado, o Godot repoe
-	# o corpo na ultima posicao "fisica" sempre que o mudamos por codigo, e os
-	# carros ficavam todos parados na origem do mundo (um so ponto no mini-mapa).
-	body.sync_to_physics = false
+	body.sync_to_physics = false   # ligado, prendia os carros na origem do mundo
 
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.8, 1.4, 4.0)
+	box.size = Vector3(1.8, 1.4, float(info["len"]))
 	cs.shape = box
-	cs.position = Vector3(0.0, 0.9, 0.0)
+	cs.position = Vector3(0.0, 0.85, 0.0)
 	body.add_child(cs)
 
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = palette[i % palette.size()]
-	paint.metallic = 0.3
-	paint.roughness = 0.4
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.12, 0.15, 0.2)
-	var rubber := StandardMaterial3D.new()
-	rubber.albedo_color = Color(0.05, 0.05, 0.06)
-
-	var hull := MeshInstance3D.new()
-	var hull_mesh := BoxMesh.new()
-	hull_mesh.size = Vector3(1.8, 0.6, 4.0)
-	hull.mesh = hull_mesh
-	hull.position = Vector3(0.0, 0.6, 0.0)
-	hull.material_override = paint
-	body.add_child(hull)
-
-	var cabin := MeshInstance3D.new()
-	var cabin_mesh := BoxMesh.new()
-	cabin_mesh.size = Vector3(1.6, 0.55, 2.0)
-	cabin.mesh = cabin_mesh
-	cabin.position = Vector3(0.0, 1.15, 0.3)
-	cabin.material_override = glass
-	body.add_child(cabin)
-
-	for x in [-0.95, 0.95]:
-		for z in [-1.3, 1.3]:
-			var wheel := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.35
-			cyl.bottom_radius = 0.35
-			cyl.height = 0.25
-			wheel.mesh = cyl
-			wheel.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			wheel.position = Vector3(x, 0.35, z)
-			wheel.material_override = rubber
-			body.add_child(wheel)
+	var mi := MeshInstance3D.new()
+	mi.mesh = info["mesh"]
+	mi.visibility_range_end = 350.0
+	body.add_child(mi)
 	return body
 
 
@@ -184,6 +163,10 @@ func _physics_process(delta: float) -> void:
 		var c0: Dictionary = cars[0]
 		var b0: Node3D = c0["body"]
 		print("[transito] perto (<150 m): ", near_count, " | a andar: ", moving, "/", cars.size(), " | carro 0: pos=", c0["pos"], " corpo=", Vector2(b0.global_position.x, b0.global_position.z), " vel=", snappedf(float(c0["speed"]), 0.1))
+	var tram_pos: Array = []
+	var tr_node = guide.get("trams")
+	if tr_node != null:
+		tram_pos = tr_node.call("positions")
 	for i in range(cars.size()):
 		var c: Dictionary = cars[i]
 		var pos: Vector2 = c["pos"]
@@ -193,6 +176,7 @@ func _physics_process(delta: float) -> void:
 		# Travagem: ha alguem a frente, na mesma faixa?
 		var target := float(c["cruise"])
 		var others: Array = [pp]
+		others.append_array(tram_pos)
 		for j in range(cars.size()):
 			if j != i:
 				var oc: Dictionary = cars[j]

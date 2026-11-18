@@ -1,6 +1,6 @@
 extends CharacterBody3D
-## Carro do jogador com conducao "a serio" (prototipo).
-## O carro, a camara, o tablier e o espelho sao criados por codigo.
+## Carro da jogadora com conducao "a serio" (prototipo).
+## O carro, a camara, o tablier e o espelho sao criados por codigo (modelos em car_mesh.gd).
 ##
 ## TECLAS
 ##   W / seta cima ....... acelerar        S / seta baixo .... travar
@@ -11,10 +11,13 @@ extends CharacterBody3D
 ##   K .................... cinto de seguranca
 ##   Espaco ............... puxar / baixar o travao de mao
 ##   Z / X ................ pisca esquerdo / direito (desliga sozinho depois da curva)
+##   Enter (manter) ....... buzina
 ##   G .................... caixa manual / automatica
 ##   Q / E (manter) ....... olhar para a esquerda / direita   B (manter) = olhar para tras
 ##   C .................... camara: dentro do carro / atras do carro
 ##   M .................... espelho retrovisor     H = mostrar todas as teclas
+
+const CarMesh := preload("res://car_mesh.gd")
 
 # ------------------------------------------------------------- motor e caixa
 const IDLE_RPM: float = 850.0
@@ -23,13 +26,15 @@ const STALL_RPM: float = 450.0
 ## Velocidade (m/s) a 1000 rpm em cada mudanca. Indice 0 = marcha-atras, 1..5.
 const GEAR_SPEED: Array = [1.9, 2.0, 3.6, 5.4, 7.2, 9.0]
 ## Aceleracao maxima (m/s2) em cada mudanca, no pico do binario.
-## Um carro normal faz 0-100 km/h em ~11 s: nada de arranques de foguete.
 const GEAR_ACCEL: Array = [2.4, 2.9, 2.0, 1.4, 1.0, 0.75]
+## Aderencia lateral maxima dos pneus (m/s2). Acima disto o carro "foge" de frente.
+const GRIP: float = 7.2
 
 @export var ground_y: float = 0.3
 @export var manual: bool = true
-@export var wheelbase: float = 2.6
+@export var wheelbase: float = 2.8
 
+var guide: Node                 # o instrutor (posto pelo city_loader): diz o piso da rua
 var speed: float = 0.0          # m/s, positivo = para a frente
 var crashes: int = 0
 var penalty: int = 0            # pontos perdidos por infracoes (o instrutor le isto)
@@ -53,6 +58,17 @@ var blink_turned: bool = false
 var throttle: float = 0.0
 var brake: float = 0.0
 var steer: float = 0.0          # angulo das rodas da frente (radianos)
+var horn: bool = false
+var slip: float = 0.0           # 0..1: pneus a chiar
+var on_cobbles: bool = false
+
+# Suspensao (so visual): a carrocaria inclina ao travar, acelerar e curvar.
+var prev_speed: float = 0.0
+var pitch: float = 0.0
+var pitch_v: float = 0.0
+var roll: float = 0.0
+var roll_v: float = 0.0
+var lat_acc: float = 0.0
 
 # avisos
 var warn_time: float = 0.0
@@ -63,23 +79,30 @@ var hint_t: float = 0.0
 var neutral_t: float = 0.0
 
 # ------------------------------------------------------------- camara
-const DRIVER_POS := Vector3(-0.4, 1.3, 0.2)
+const DRIVER_POS := Vector3(-0.38, 1.2, 0.35)
 var cam: Camera3D
 var driver_view: bool = true
 var look_yaw: float = 0.0
+var shake_t: float = 0.0
 
 # espelho retrovisor
 var mirror_vp: SubViewport
 var mirror_cam: Camera3D
 var mirror_frame: ColorRect
 var mirror_on: bool = true
+var mirror_allowed: bool = true   # o gestor de qualidade desliga-o nos graficos "Baixa"
+var mirror_frame_n: int = 0
 
 # ------------------------------------------------------------- pecas visiveis
+var body: Node3D                # carrocaria + interior + camara (inclina)
 var tail_mat: StandardMaterial3D
 var blink_mat_l: StandardMaterial3D
 var blink_mat_r: StandardMaterial3D
-var wheel_spin: Node3D
+var wheel_spin: Node3D          # volante
 var front_wheels: Array[Node3D] = []
+var spinners: Array[Node3D] = []
+var speed_needle: Node3D
+var rpm_needle: Node3D
 
 # ------------------------------------------------------------- ecra (HUD)
 var hud: CanvasLayer
@@ -98,11 +121,18 @@ var warn_label: Label
 var check_label: Label
 var help_panel: ColorRect
 
-# ------------------------------------------------------------- som do motor
+# ------------------------------------------------------------- som
+const MIX_RATE: float = 22050.0
 var audio: AudioStreamPlayer
 var playback: AudioStreamGeneratorPlayback
-var phase: float = 0.0
-var lp: float = 0.0
+var ph_engine: float = 0.0
+var ph_sub: float = 0.0
+var ph_squeal: float = 0.0
+var ph_horn1: float = 0.0
+var ph_horn2: float = 0.0
+var lp_engine: float = 0.0
+var lp_wind: float = 0.0
+var lp_road: float = 0.0
 var click_env: float = 0.0
 var snd_vol: float = 0.0
 var noise := RandomNumberGenerator.new()
@@ -110,6 +140,7 @@ var noise := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	noise.randomize()
 	_build_collision()
 	_build_body()
 	_build_interior()
@@ -123,6 +154,7 @@ func place_at(pos: Vector3, yaw: float) -> void:
 	position = pos
 	rotation.y = yaw
 	speed = 0.0
+	prev_speed = 0.0
 	steer = 0.0
 	velocity = Vector3.ZERO
 
@@ -144,134 +176,136 @@ func fine(msg: String, euros: int, pts: int) -> void:
 
 func _build_collision() -> void:
 	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(1.8, 1.4, 4.0)
-	cs.shape = box
-	cs.position = Vector3(0.0, 0.9, 0.0)
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(1.8, 1.3, 4.4)
+	cs.shape = bx
+	cs.position = Vector3(0.0, 0.8, 0.0)
 	add_child(cs)
 
 
-func _box(size: Vector3, pos: Vector3, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+func _box(size: Vector3, pos: Vector3, m: Material, parent: Node3D) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
 	mi.mesh = bm
 	mi.position = pos
-	mi.material_override = mat
-	if parent == null:
-		add_child(mi)
-	else:
-		parent.add_child(mi)
+	mi.material_override = m
+	parent.add_child(mi)
 	return mi
 
 
-func _mat(c: Color, metal: float = 0.0, rough: float = 0.8) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.metallic = metal
-	m.roughness = rough
-	return m
-
-
-func _glow(c: Color, energy: float) -> StandardMaterial3D:
-	var m := _mat(c)
-	m.emission_enabled = true
-	m.emission = c
-	m.emission_energy_multiplier = energy
-	return m
-
-
 func _build_body() -> void:
-	var paint := _mat(Color(0.75, 0.08, 0.08), 0.4, 0.35)
-	var glass := _mat(Color(0.12, 0.17, 0.22), 0.2, 0.1)
-	var rubber := _mat(Color(0.05, 0.05, 0.06))
-	var chrome := _mat(Color(0.7, 0.7, 0.72), 0.8, 0.25)
-	var plate := _mat(Color(0.95, 0.95, 0.95))
-	var eu_blue := _mat(Color(0.05, 0.2, 0.6))
-	var head := _glow(Color(1.0, 0.97, 0.8), 2.0)
-	tail_mat = _glow(Color(0.9, 0.05, 0.05), 0.6)
-	blink_mat_l = _glow(Color(1.0, 0.55, 0.0), 0.0)
-	blink_mat_r = _glow(Color(1.0, 0.55, 0.0), 0.0)
-
-	_box(Vector3(1.8, 0.6, 4.0), Vector3(0.0, 0.6, 0.0), paint)        # carrocaria
-	_box(Vector3(1.6, 0.55, 2.0), Vector3(0.0, 1.15, 0.35), glass)     # cabine
-	_box(Vector3(1.82, 0.1, 4.02), Vector3(0.0, 0.34, 0.0), rubber)    # embaladeiras
-	_box(Vector3(1.84, 0.14, 0.12), Vector3(0.0, 0.42, -2.02), chrome) # para-choques
-	_box(Vector3(1.84, 0.14, 0.12), Vector3(0.0, 0.42, 2.02), chrome)
-	_box(Vector3(0.35, 0.18, 0.08), Vector3(-0.6, 0.7, -2.0), head)    # farois
-	_box(Vector3(0.35, 0.18, 0.08), Vector3(0.6, 0.7, -2.0), head)
-	_box(Vector3(0.4, 0.16, 0.08), Vector3(-0.6, 0.75, 2.0), tail_mat) # farolins
-	_box(Vector3(0.4, 0.16, 0.08), Vector3(0.6, 0.75, 2.0), tail_mat)
-	_box(Vector3(0.14, 0.1, 0.1), Vector3(-0.86, 0.7, -1.98), blink_mat_l)  # piscas
-	_box(Vector3(0.14, 0.1, 0.1), Vector3(0.86, 0.7, -1.98), blink_mat_r)
-	_box(Vector3(0.14, 0.1, 0.1), Vector3(-0.86, 0.75, 1.98), blink_mat_l)
-	_box(Vector3(0.14, 0.1, 0.1), Vector3(0.86, 0.75, 1.98), blink_mat_r)
-	_box(Vector3(0.22, 0.14, 0.08), Vector3(-0.98, 1.05, -0.55), paint)    # espelhos laterais
-	_box(Vector3(0.22, 0.14, 0.08), Vector3(0.98, 1.05, -0.55), paint)
-	for z in [-2.05, 2.05]:                                                # matriculas
-		_box(Vector3(0.52, 0.12, 0.02), Vector3(0.0, 0.55, z), plate)
-		_box(Vector3(0.06, 0.12, 0.025), Vector3(-0.23, 0.55, z), eu_blue)
-
-	for x in [-0.95, 0.95]:
-		for z in [-1.3, 1.3]:
+	body = Node3D.new()
+	add_child(body)
+	var info: Dictionary = CarMesh.build_car(CarMesh.SEDAN, Color(0.55, 0.04, 0.05), Color(0.55, 0.04, 0.05), false)
+	var mi := MeshInstance3D.new()
+	mi.mesh = info["mesh"]
+	body.add_child(mi)
+	var mats: Dictionary = info["mats"]
+	tail_mat = mats["tail"]
+	blink_mat_l = mats["blink_l"]
+	blink_mat_r = mats["blink_r"]
+	# Rodas: ficam fora da carrocaria (nao inclinam), giram e as da frente viram.
+	var wz: float = info["wheel_z"]
+	var wheel_mesh: ArrayMesh = CarMesh.build_wheel()
+	for sx in [-1.0, 1.0]:
+		for z in [-wz, wz]:
 			var pivot := Node3D.new()
-			pivot.position = Vector3(x, 0.35, z)
+			pivot.position = Vector3(0.80 * float(sx), CarMesh.WHEEL_R, float(z))
 			add_child(pivot)
-			var wheel := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.35
-			cyl.bottom_radius = 0.35
-			cyl.height = 0.25
-			wheel.mesh = cyl
-			wheel.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			wheel.material_override = rubber
-			pivot.add_child(wheel)
-			var hub := MeshInstance3D.new()
-			var hc := CylinderMesh.new()
-			hc.top_radius = 0.2
-			hc.bottom_radius = 0.2
-			hc.height = 0.27
-			hub.mesh = hc
-			hub.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			hub.material_override = chrome
-			pivot.add_child(hub)
-			if z < 0.0:
+			var spin := Node3D.new()
+			pivot.add_child(spin)
+			var wm := MeshInstance3D.new()
+			wm.mesh = wheel_mesh
+			if float(sx) < 0.0:
+				wm.rotation.y = PI   # a jante fica sempre virada para fora
+			spin.add_child(wm)
+			spinners.append(spin)
+			if float(z) < 0.0:
 				front_wheels.append(pivot)
 
 
-## Tablier, volante e pilares: so se veem de dentro do carro
-## (por fora ficam escondidos dentro da cabine).
+## Interior: tablier, painel com ponteiros, volante, forro do tejadilho, portas e pilares.
+## So se ve de dentro (por fora, os vidros escuros escondem-no).
 func _build_interior() -> void:
-	var dash := _mat(Color(0.08, 0.08, 0.09), 0.0, 0.9)
-	var grey := _mat(Color(0.25, 0.25, 0.27))
-	_box(Vector3(1.6, 0.12, 0.35), Vector3(0.0, 1.0, -0.48), dash)     # tablier
-	_box(Vector3(0.06, 0.55, 0.06), Vector3(-0.78, 1.15, -0.62), dash) # pilares
-	_box(Vector3(0.06, 0.55, 0.06), Vector3(0.78, 1.15, -0.62), dash)
-	_box(Vector3(1.6, 0.06, 0.06), Vector3(0.0, 1.39, -0.62), dash)    # topo do vidro
-	_box(Vector3(0.24, 0.07, 0.03), Vector3(0.0, 1.33, -0.55), dash)   # espelho interior
+	var dash := CarMesh.mat(Color(0.07, 0.07, 0.08), 0.0, 0.85)
+	var grey := CarMesh.mat(Color(0.22, 0.22, 0.24), 0.0, 0.8)
+	var liner := CarMesh.mat(Color(0.55, 0.53, 0.50), 0.0, 0.95)
+	_box(Vector3(1.6, 0.14, 0.5), Vector3(0.0, 0.91, -0.33), dash, body)         # tablier
+	_box(Vector3(0.36, 0.09, 0.16), Vector3(DRIVER_POS.x, 1.04, -0.3), dash, body)  # pala do painel
+	_box(Vector3(1.4, 0.03, 1.0), Vector3(0.0, 1.39, 0.45), liner, body)          # forro do tejadilho
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.04, 0.42, 1.9), Vector3(0.83 * sx, 0.72, 0.45), grey, body)  # portas
+		# pilares da frente, inclinados como o para-brisas
+		var p := _box(Vector3(0.07, 0.8, 0.07), Vector3(0.76 * sx, 1.16, -0.39), dash, body)
+		p.rotation.x = deg_to_rad(50.0)
+	_box(Vector3(0.24, 0.07, 0.03), Vector3(0.0, 1.33, -0.05), dash, body)       # espelho interior
+	_box(Vector3(0.3, 0.06, 0.6), Vector3(0.0, 0.7, 0.2), grey, body)            # consola
+	# Volante
 	var pivot := Node3D.new()
-	pivot.position = Vector3(DRIVER_POS.x, 1.05, -0.3)
-	pivot.rotation_degrees = Vector3(60.0, 0.0, 0.0)
-	add_child(pivot)
+	pivot.position = Vector3(DRIVER_POS.x, 0.98, -0.1)
+	pivot.rotation_degrees = Vector3(62.0, 0.0, 0.0)
+	body.add_child(pivot)
 	wheel_spin = Node3D.new()
 	pivot.add_child(wheel_spin)
 	var wheel := MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.15
-	torus.outer_radius = 0.19
+	torus.inner_radius = 0.16
+	torus.outer_radius = 0.195
 	wheel.mesh = torus
 	wheel.material_override = dash
 	wheel_spin.add_child(wheel)
-	# raio do volante: deixa ver quando o volante esta rodado
-	_box(Vector3(0.32, 0.02, 0.04), Vector3.ZERO, grey, wheel_spin)
-	_box(Vector3(0.04, 0.02, 0.17), Vector3(0.0, 0.0, 0.085), grey, wheel_spin)
+	_box(Vector3(0.33, 0.02, 0.045), Vector3.ZERO, grey, wheel_spin)
+	_box(Vector3(0.045, 0.02, 0.17), Vector3(0.0, 0.0, 0.085), grey, wheel_spin)
+	_box(Vector3(0.09, 0.04, 0.09), Vector3.ZERO, dash, wheel_spin)
+	# Painel de instrumentos: velocimetro e conta-rotacoes com ponteiros a serio
+	speed_needle = _dial(Vector3(DRIVER_POS.x - 0.085, 1.0, -0.33))
+	rpm_needle = _dial(Vector3(DRIVER_POS.x + 0.085, 1.0, -0.33))
+
+
+## Um mostrador redondo virado para a condutora. Devolve o eixo do ponteiro.
+func _dial(pos: Vector3) -> Node3D:
+	var d := Node3D.new()
+	d.position = pos
+	d.rotation.x = deg_to_rad(-18.0)
+	body.add_child(d)
+	var rim := MeshInstance3D.new()
+	var rc := CylinderMesh.new()
+	rc.top_radius = 0.068
+	rc.bottom_radius = 0.068
+	rc.height = 0.01
+	rim.mesh = rc
+	rim.rotation.x = PI / 2.0
+	rim.material_override = CarMesh.mat(Color(0.6, 0.6, 0.62), 0.8, 0.3)
+	d.add_child(rim)
+	var face := MeshInstance3D.new()
+	var fc := CylinderMesh.new()
+	fc.top_radius = 0.06
+	fc.bottom_radius = 0.06
+	fc.height = 0.012
+	face.mesh = fc
+	face.rotation.x = PI / 2.0
+	face.position = Vector3(0.0, 0.0, 0.002)
+	face.material_override = CarMesh.mat(Color(0.02, 0.02, 0.025), 0.0, 0.6)
+	d.add_child(face)
+	# marcas brancas a volta (de 135 a -135 graus)
+	var tick_mat := CarMesh.glow(Color(0.9, 0.9, 0.9), 0.8)
+	for i in range(9):
+		var a := deg_to_rad(135.0 - 270.0 * float(i) / 8.0)
+		var t := _box(Vector3(0.004, 0.012, 0.002), Vector3(-sin(a) * 0.05, cos(a) * 0.05, 0.01), tick_mat, d)
+		t.rotation.z = a
+	var needle_axis := Node3D.new()
+	needle_axis.position = Vector3(0.0, 0.0, 0.012)
+	d.add_child(needle_axis)
+	_box(Vector3(0.004, 0.05, 0.003), Vector3(0.0, 0.022, 0.0), CarMesh.glow(Color(1.0, 0.35, 0.05), 2.0), needle_axis)
+	return needle_axis
 
 
 func _build_camera() -> void:
 	cam = Camera3D.new()
-	cam.far = 3000.0
-	cam.fov = 70.0
-	add_child(cam)
+	cam.far = 1500.0
+	cam.fov = 72.0
+	body.add_child(cam)
 	_apply_view()
 	cam.make_current()
 
@@ -280,13 +314,13 @@ func _apply_view() -> void:
 	look_yaw = 0.0
 	if driver_view:
 		cam.top_level = false
-		cam.near = 0.05
+		cam.near = 0.1
 		cam.position = DRIVER_POS
-		cam.rotation_degrees = Vector3(-3.0, 0.0, 0.0)
+		cam.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
 	else:
 		cam.near = 0.3
 		cam.top_level = true
-		cam.global_position = global_transform * Vector3(0.0, 3.2, 7.5)
+		cam.global_position = global_transform * Vector3(0.0, 3.0, 7.5)
 
 
 func _build_mirror() -> void:
@@ -294,13 +328,13 @@ func _build_mirror() -> void:
 	layer.layer = 2
 	add_child(layer)
 	mirror_vp = SubViewport.new()
-	mirror_vp.size = Vector2i(320, 80)
+	mirror_vp.size = Vector2i(256, 64)
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	layer.add_child(mirror_vp)
 	mirror_cam = Camera3D.new()
-	mirror_cam.fov = 28.0
+	mirror_cam.fov = 26.0
 	mirror_cam.near = 0.3
-	mirror_cam.far = 400.0
+	mirror_cam.far = 250.0
 	mirror_vp.add_child(mirror_cam)
 	mirror_cam.make_current()
 	mirror_frame = ColorRect.new()
@@ -310,6 +344,8 @@ func _build_mirror() -> void:
 	var img := TextureRect.new()
 	img.texture = mirror_vp.get_texture()
 	img.flip_h = true   # um espelho mostra tudo trocado da esquerda para a direita
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_SCALE
 	img.position = Vector2(4.0, 4.0)
 	img.size = Vector2(320.0, 80.0)
 	mirror_frame.add_child(img)
@@ -330,7 +366,6 @@ func _build_hud() -> void:
 	hud.layer = 3
 	add_child(hud)
 
-	# Painel de instrumentos (canto inferior direito)
 	dash_bg = ColorRect.new()
 	dash_bg.color = Color(0.03, 0.03, 0.04, 0.72)
 	dash_bg.size = Vector2(300.0, 118.0)
@@ -375,7 +410,7 @@ func _build_hud() -> void:
 
 	help_panel = ColorRect.new()
 	help_panel.color = Color(0.0, 0.0, 0.0, 0.8)
-	help_panel.size = Vector2(560.0, 470.0)
+	help_panel.size = Vector2(580.0, 500.0)
 	help_panel.visible = false
 	hud.add_child(help_panel)
 	var ht := _label(18, help_panel)
@@ -388,10 +423,11 @@ func _build_hud() -> void:
 		+ "I: ligar / desligar o motor\n" \
 		+ "K: cinto de segurança\n" \
 		+ "Espaço: puxar / baixar o travão de mão\n" \
-		+ "Z / X: pisca esquerdo / direito\n" \
+		+ "Z / X: pisca esquerdo / direito    Enter: buzina\n" \
 		+ "G: caixa manual / automática\n" \
 		+ "Q / E (manter): olhar para os lados   B: olhar para trás\n" \
 		+ "C: câmara (dentro / atrás do carro)   M: espelho\n" \
+		+ "F: qualidade dos gráficos (Auto / Baixa / Média / Alta)\n" \
 		+ "P: novo percurso    T: repor o carro na estrada\n\n" \
 		+ "Para mudar de mudança: carrega Shift, carrega no\n" \
 		+ "número e só depois larga o Shift.\n" \
@@ -399,13 +435,12 @@ func _build_hud() -> void:
 
 
 func _build_sound() -> void:
-	noise.randomize()
 	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = 22050.0
-	gen.buffer_length = 0.15
+	gen.mix_rate = MIX_RATE
+	gen.buffer_length = 0.12
 	audio = AudioStreamPlayer.new()
 	audio.stream = gen
-	audio.volume_db = -6.0
+	audio.volume_db = -5.0
 	add_child(audio)
 	audio.play()
 	playback = audio.get_stream_playback() as AudioStreamGeneratorPlayback
@@ -514,6 +549,9 @@ func _physics_process(delta: float) -> void:
 	var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
 	var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
 	clutch = manual and Input.is_physical_key_pressed(KEY_SHIFT)
+	horn = Input.is_physical_key_pressed(KEY_ENTER)
+	if guide != null:
+		on_cobbles = str(guide.get("cur_surface")) == "sett"
 
 	# Pedais: o acelerador e o travao entram aos poucos (teclado = tudo ou nada).
 	throttle = move_toward(throttle, 1.0 if up else 0.0, (1.4 if up else 4.0) * delta)
@@ -550,7 +588,6 @@ func _physics_process(delta: float) -> void:
 					accel = 0.0
 				else:
 					accel = dir_sign * max_acc * _torque(rpm) * throttle
-				# travao-motor quando se tira o pe do acelerador
 				var eb := (0.25 + 0.5 * rpm / REDLINE) * max_acc / 2.0
 				accel -= dir_sign * eb * (1.0 - throttle)
 		if not manual:
@@ -563,31 +600,45 @@ func _physics_process(delta: float) -> void:
 					auto_gear -= 1
 					auto_cooldown = 0.8
 	elif engine_on:
-		# Embraiagem carregada ou ponto morto: o motor roda "no ar".
 		var free_rpm := IDLE_RPM + throttle * (REDLINE - 300.0 - IDLE_RPM)
 		rpm = move_toward(rpm, free_rpm, (5000.0 if throttle > 0.0 else 2500.0) * delta)
 	else:
 		rpm = move_toward(rpm, 0.0, 3000.0 * delta)
 
-	# ---- velocidade: motor, atrito, ar, travoes
+	# ---- velocidade: motor, atrito (mais nos paralelepipedos), ar, travoes
 	speed += accel * delta
-	var resist := 0.12 + 0.00045 * speed * speed
+	var resist := (0.16 if on_cobbles else 0.12) + 0.00045 * speed * speed
 	var brake_dec := brake * 7.5 + (3.5 if handbrake else 0.0)
 	speed = move_toward(speed, 0.0, (resist + brake_dec) * delta)
 	tail_mat.emission_energy_multiplier = 4.0 if brake > 0.0 or handbrake else 0.6
 
-	# ---- direcao: o volante roda aos poucos e o carro vira conforme a velocidade
+	# ---- direcao com limite de aderencia (como um carro a serio)
 	var steer_in := 0.0
 	if left:
 		steer_in += 1.0
 	if right:
 		steer_in -= 1.0
-	var max_steer := deg_to_rad(32.0) * (1.0 - 0.85 * clampf(absf(speed) / 22.0, 0.0, 1.0))
+	var max_steer := deg_to_rad(33.0) * (1.0 - 0.8 * clampf(absf(speed) / 22.0, 0.0, 1.0))
 	steer = move_toward(steer, steer_in * max_steer, (0.9 if steer_in != 0.0 else 1.4) * delta)
-	rotation.y += speed / wheelbase * tan(steer) * delta
+	var yaw_rate := speed / wheelbase * tan(steer)
+	var grip := GRIP * (0.85 if on_cobbles else 1.0)
+	var squeal := 0.0
+	var lat := speed * yaw_rate
+	if absf(lat) > grip:
+		# Demasiado depressa para esta curva: o carro "foge de frente" e os pneus chiam.
+		squeal = clampf((absf(lat) - grip) / grip * 2.0, 0.0, 1.0)
+		yaw_rate = signf(yaw_rate) * grip / maxf(absf(speed), 0.1)
+		lat = signf(lat) * grip
+	if brake > 0.9 and absf(speed) > 9.0:
+		squeal = maxf(squeal, 0.35)
+	slip = lerpf(slip, squeal, clampf(8.0 * delta, 0.0, 1.0))
+	lat_acc = lat
+	rotation.y += yaw_rate * delta
 	for fw in front_wheels:
 		fw.rotation.y = steer
-	wheel_spin.rotation.y = steer * 12.0
+	for sp in spinners:
+		sp.rotation.x = wrapf(sp.rotation.x - speed / CarMesh.WHEEL_R * delta, -PI, PI)
+	wheel_spin.rotation.y = steer * 13.0
 
 	# ---- mover e colisoes
 	var forward := -global_transform.basis.z
@@ -598,29 +649,50 @@ func _physics_process(delta: float) -> void:
 	if get_slide_collision_count() > 0 and speed_before > 4.0 and crash_cooldown <= 0.0:
 		crashes += 1
 		crash_cooldown = 1.0
+		pitch_v -= speed_before * 0.04   # pancada
 	var real_speed := get_real_velocity().dot(forward)
 	if absf(real_speed) < absf(speed):
 		speed = real_speed
 	position.y = ground_y
 
+	_suspension(delta)
 	_check_rules(delta, up)
 
-	var extra := 10.0 if driver_view else 18.0
-	cam.fov = lerpf(cam.fov, 70.0 + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
+	var extra := 8.0 if driver_view else 16.0
+	cam.fov = lerpf(cam.fov, 72.0 + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
+
+
+## Carrocaria a inclinar: mergulha ao travar, levanta ao acelerar, inclina nas curvas.
+## Uma "mola com amortecedor" para cada eixo. Nos paralelepipedos, trepida.
+func _suspension(delta: float) -> void:
+	var long_acc := (speed - prev_speed) / maxf(delta, 0.001)
+	prev_speed = speed
+	var pitch_target := clampf(long_acc * 0.0055, -0.045, 0.035)
+	var roll_target := clampf(-lat_acc * 0.0075, -0.06, 0.06)
+	pitch_v += ((pitch_target - pitch) * 70.0 - pitch_v * 11.0) * delta
+	pitch += pitch_v * delta
+	roll_v += ((roll_target - roll) * 60.0 - roll_v * 10.0) * delta
+	roll += roll_v * delta
+	shake_t += delta
+	var bump := 0.0
+	var v := absf(speed)
+	if on_cobbles and v > 0.5:
+		bump = noise.randf_range(-1.0, 1.0) * 0.007 * clampf(v / 8.0, 0.0, 1.0)
+	elif v > 2.0:
+		bump = sin(shake_t * 31.0) * 0.0008 * clampf(v / 15.0, 0.0, 1.0)
+	body.rotation = Vector3(pitch, 0.0, roll)
+	body.position.y = bump
 
 
 func _check_rules(delta: float, up: bool) -> void:
-	# Cinto
 	belt_warn_t = maxf(0.0, belt_warn_t - delta)
 	if not belt and absf(speed) > 2.0 and belt_warn_t <= 0.0:
 		warn("Ponha o cinto de segurança! (K)", 0 if belt_penalized else 10)
 		belt_penalized = true
 		belt_warn_t = 15.0
-	# Travao de mao a andar
 	if handbrake and absf(speed) > 1.5 and not hb_penalized:
 		warn("Está a andar com o travão de mão puxado! (Espaço)", 5)
 		hb_penalized = true
-	# Ajudas para quem esta a aprender (sem tirar pontos)
 	hint_t = maxf(0.0, hint_t - delta)
 	if up and hint_t <= 0.0 and absf(speed) < 0.5:
 		if not engine_on:
@@ -638,7 +710,6 @@ func _check_rules(delta: float, up: bool) -> void:
 		elif clutch:
 			warn("Largue a embraiagem (Shift) para o carro andar.", 0)
 			hint_t = 4.0
-	# Pisca: desliga sozinho depois de fazer a curva
 	if blinker != 0:
 		if absf(angle_difference(blink_heading, rotation.y)) > deg_to_rad(55.0):
 			blink_turned = true
@@ -663,22 +734,28 @@ func _process(delta: float) -> void:
 		target = steer * 0.8
 	look_yaw = lerp_angle(look_yaw, target, clampf(6.0 * delta, 0.0, 1.0))
 	if driver_view:
-		cam.rotation = Vector3(deg_to_rad(-3.0), look_yaw, 0.0)
+		cam.rotation = Vector3(deg_to_rad(-4.0), look_yaw, 0.0)
 	else:
-		# Camara de fora: segue o carro com algum atraso (nao roda "colada").
-		var want := global_transform * Vector3(0.0, 3.2, 7.5)
+		var want := global_transform * Vector3(0.0, 3.0, 7.5)
 		cam.global_position = cam.global_position.lerp(want, clampf(4.0 * delta, 0.0, 1.0))
 		cam.look_at(global_transform * Vector3(0.0, 1.2, -4.0), Vector3.UP)
 		cam.rotate_object_local(Vector3.UP, look_yaw)
 
-	# ---- espelho
-	var mirror_visible := mirror_on and driver_view
+	# ---- ponteiros do tablier (de 135 a -135 graus)
+	speed_needle.rotation.z = deg_to_rad(135.0 - 270.0 * clampf(absf(speed) * 3.6 / 200.0, 0.0, 1.0))
+	rpm_needle.rotation.z = deg_to_rad(135.0 - 270.0 * clampf(rpm / 7000.0, 0.0, 1.0))
+
+	# ---- espelho (atualiza dia sim, dia nao: poupa a placa grafica)
+	var mirror_visible := mirror_on and driver_view and mirror_allowed
 	mirror_frame.visible = mirror_visible
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if mirror_visible else SubViewport.UPDATE_DISABLED
+	mirror_frame_n += 1
 	if mirror_visible:
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if mirror_frame_n % 2 == 0 else SubViewport.UPDATE_DISABLED
 		mirror_frame.position = Vector2(vp.x / 2.0 - 164.0, 54.0)
-		var local := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 1.45, 1.0))
+		var local := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 1.5, 1.2))
 		mirror_cam.global_transform = global_transform * local
+	else:
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 	# ---- piscas (luz e "tic-tac")
 	blink_t += delta
@@ -689,7 +766,7 @@ func _process(delta: float) -> void:
 	blink_mat_l.emission_energy_multiplier = 3.0 if blink_on and blinker == -1 else 0.0
 	blink_mat_r.emission_energy_multiplier = 3.0 if blink_on and blinker == 1 else 0.0
 
-	# ---- painel
+	# ---- painel no ecra
 	dash_bg.position = Vector2(vp.x - 320.0, vp.y - 138.0)
 	var gtxt := "N"
 	if gear == -1:
@@ -711,13 +788,11 @@ func _process(delta: float) -> void:
 	lamp_hb.add_theme_color_override("font_color", red if handbrake else dim)
 	lamp_engine.add_theme_color_override("font_color", dim if engine_on else red)
 
-	# ---- avisos
 	warn_time = maxf(0.0, warn_time - delta)
 	warn_label.visible = warn_time > 0.0
 	warn_label.size = Vector2(vp.x, 80.0)
 	warn_label.position = Vector2(0.0, 150.0)
 
-	# ---- lista "antes de arrancar" (so quando o carro esta parado)
 	var ready_to_go := belt and engine_on and gear != 0 and not handbrake
 	if absf(speed) < 0.5 and not ready_to_go:
 		var t := "ANTES DE ARRANCAR\n"
@@ -738,23 +813,48 @@ func _process(delta: float) -> void:
 	_fill_audio()
 
 
+## Som feito por codigo: motor (com harmonicos), pneus a chiar, vento, piso
+## (paralelepipedos fazem barulho), piscas e buzina.
 func _fill_audio() -> void:
 	if playback == null:
 		return
 	var n := playback.get_frames_available()
+	if n <= 0:
+		return
+	var buf := PackedVector2Array()
+	buf.resize(n)
 	var target_vol := 0.0
 	if engine_on:
-		target_vol = 0.12 + 0.22 * throttle
-	var hz := maxf(rpm, 1.0) / 60.0 * 2.0   # motor de 4 cilindros: 2 explosoes por volta
-	var inc := hz / 22050.0
+		target_vol = 0.10 + 0.20 * throttle
+	var f_eng := maxf(rpm, 1.0) / 60.0 * 2.0 / MIX_RATE   # 4 cilindros: 2 explosoes por volta
+	var v := absf(speed)
+	var wind_amp := 0.12 * clampf(v / 30.0, 0.0, 1.0) * clampf(v / 30.0, 0.0, 1.0)
+	var road_amp := (0.10 if on_cobbles else 0.025) * clampf(v / 12.0, 0.0, 1.0)
+	var squeal_amp := 0.14 * slip
+	var horn_amp := 0.14 if horn else 0.0
+	var thr := throttle
 	for i in range(n):
 		snd_vol += (target_vol - snd_vol) * 0.002
-		phase = fmod(phase + inc, 1.0)
-		var s := (phase * 2.0 - 1.0) * 0.6 + sin(phase * TAU * 2.0) * 0.3
-		s += noise.randf_range(-0.15, 0.15) * throttle
-		lp += (s - lp) * 0.18
-		var out := lp * snd_vol
+		ph_engine = fmod(ph_engine + f_eng, 1.0)
+		ph_sub = fmod(ph_sub + f_eng * 0.5, 1.0)
+		var e := (ph_engine * 2.0 - 1.0) * 0.45 + sin(ph_sub * TAU) * 0.35 + sin(ph_engine * TAU * 2.0) * 0.15
+		e += noise.randf_range(-0.2, 0.2) * thr
+		lp_engine += (e - lp_engine) * 0.2
+		var out := lp_engine * snd_vol
+		# vento e rolamento (ruido filtrado)
+		var rn := noise.randf_range(-1.0, 1.0)
+		lp_wind += (rn - lp_wind) * 0.05
+		lp_road += (rn - lp_road) * 0.015
+		out += lp_wind * wind_amp + lp_road * road_amp * 4.0
+		if squeal_amp > 0.001:
+			ph_squeal = fmod(ph_squeal + (820.0 + sin(float(i) * 0.01) * 40.0) / MIX_RATE, 1.0)
+			out += sin(ph_squeal * TAU) * squeal_amp
+		if horn_amp > 0.0:
+			ph_horn1 = fmod(ph_horn1 + 410.0 / MIX_RATE, 1.0)
+			ph_horn2 = fmod(ph_horn2 + 512.0 / MIX_RATE, 1.0)
+			out += (signf(ph_horn1 - 0.5) + signf(ph_horn2 - 0.5)) * 0.5 * horn_amp
 		if click_env > 0.001:
-			out += noise.randf_range(-1.0, 1.0) * click_env * 0.25
+			out += rn * click_env * 0.25
 			click_env *= 0.993
-		playback.push_frame(Vector2(out, out))
+		buf[i] = Vector2(out, out)
+	playback.push_buffer(buf)

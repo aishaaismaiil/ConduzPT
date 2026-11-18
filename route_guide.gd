@@ -21,6 +21,9 @@ var edge_limit: Dictionary = {}   # Vector2i(a, b) -> limite de velocidade (km/h
 var map_data: Dictionary = {}     # o JSON completo (lugares, semaforos, ...), posto pelo city_loader
 var places: Array = []            # lugares com nome reais (pracas, bairros)
 var lights: Node3D
+var trams: Node = null           # eletricos (postos pelo city_loader)
+var edge_surface: Dictionary = {} # Vector2i(a, b) -> "asphalt" ou "sett"
+var cur_surface: String = "asphalt"
 var cur_limit: float = 50.0
 var limit_timer: float = 0.0
 var fine_cooldown: float = 0.0
@@ -104,6 +107,7 @@ func _build_graph() -> void:
 		var nm: String = str(road.get("name", ""))
 		var wd: float = float(road.get("width", 6.0))
 		var lim: float = float(road.get("maxspeed", 50))
+		var surf: String = str(road.get("surface", "asphalt"))
 		var prev := -1
 		for p in road["points"]:
 			var id := _get_id(Vector2(p[0], p[1]))
@@ -114,6 +118,8 @@ func _build_graph() -> void:
 				edge_width[Vector2i(id, prev)] = wd
 				edge_limit[Vector2i(prev, id)] = lim
 				edge_limit[Vector2i(id, prev)] = lim
+				edge_surface[Vector2i(prev, id)] = surf
+				edge_surface[Vector2i(id, prev)] = surf
 				if not oneway:
 					edge_name[Vector2i(id, prev)] = nm
 				adj[prev][id] = true
@@ -199,7 +205,7 @@ func _build_hud() -> void:
 	_style_label(score_label, 28)
 	add_child(score_label)
 	help_label = Label.new()
-	help_label.text = "H: ver todas as teclas    P: novo percurso    T: repor o carro"
+	help_label.text = "H: ver todas as teclas    P: novo percurso    T: repor o carro    F: gráficos    Enter: buzina"
 	_style_label(help_label, 16)
 	add_child(help_label)
 	minimap = Control.new()
@@ -429,6 +435,7 @@ func _check_road_rules(delta: float, cp: Vector2, kmh: float) -> void:
 		e = nearest_edge(cp)
 		if e.x != -1:
 			cur_limit = float(edge_limit.get(e, 50.0))
+			cur_surface = str(edge_surface.get(e, "asphalt"))
 			# Sentido proibido: a rua so tem o sentido b -> a e vais de a para b?
 			var yaw: float = car.rotation.y
 			var fwd := Vector2(-sin(yaw), -cos(yaw)) * signf(float(car.get("speed")))

@@ -1,10 +1,10 @@
 extends Node3D
-## Constroi uma cidade simples (ruas + edificios) a partir do JSON
-## gerado pelo osm_to_json.py. Funciona no Godot 4.x.
+## Constroi a cidade a partir do JSON gerado pelo tools/osm_to_json.py (dados reais do
+## OpenStreetMap) e cria o carro, o instrutor, o transito, os eletricos e o gestor de graficos.
 ##
-## Como usar: poe este script num Node3D (a raiz da cena), copia o
-## ficheiro .json para a pasta do projeto e ajusta "json_path" abaixo
-## (ou no Inspector). Carrega em Play (F5).
+## Para ser leve numa placa grafica fraca, a cidade e dividida em BLOCOS de 160 m:
+## cada bloco so e desenhado quando esta perto (o nevoeiro esconde o corte) e as coisas
+## rasas (estrada, passeios) nao fazem sombra. A qualidade ajusta-se sozinha (tecla F).
 ##
 ## Dados (c) OpenStreetMap contributors (ODbL): mantem a atribuicao.
 
@@ -15,10 +15,22 @@ extends Node3D
 @export var drive_mode: bool = true
 ## arvores ao longo das ruas
 @export var trees: bool = true
-## candeeiros, placas com os nomes das ruas e sinais de transito
+## candeeiros, pilaretes, placas com os nomes das ruas e sinais de transito
 @export var street_furniture: bool = true
-## suavizar os "dentes" das arestas (desliga se o jogo ficar lento)
-@export var antialiasing: bool = true
+## eletricos amarelos a circular nas linhas reais
+@export var trams: bool = true
+
+const CHUNK: float = 160.0
+
+var sun: DirectionalLight3D
+var env: Environment
+var player: Node3D
+var guide: Node
+
+# Blocos: "camada|bx|bz" -> SurfaceTool. Cada camada tem um material.
+var layers: Dictionary = {}
+var layer_mats: Dictionary = {}
+var bollard_spots: Array[Transform3D] = []
 
 const ASPHALT_SHADER := """
 shader_type spatial;
@@ -34,13 +46,24 @@ float vnoise(vec2 p) {
 }
 void fragment() {
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
-	float fine = vnoise(wpos.xz * 6.0) * (1.0 - smoothstep(10.0, 40.0, dist));
-	float n = vnoise(wpos.xz * 0.35) * 0.6 + fine * 0.4;
-	vec3 c = vec3(0.15, 0.15, 0.16) + (n - 0.5) * 0.07;
-	float patchy = smoothstep(0.72, 0.76, vnoise(wpos.xz * 0.07 + 13.0));
-	c = mix(c, vec3(0.10, 0.10, 0.11), patchy * 0.7);
+	float closeby = 1.0 - smoothstep(10.0, 45.0, dist);
+	float x = abs(UV.x);   // 0 = meio da rua, 1 = berma
+	float n = vnoise(wpos.xz * 0.3) * 0.6 + vnoise(wpos.xz * 5.0) * 0.4 * closeby;
+	vec3 c = vec3(0.17, 0.17, 0.18) + (n - 0.5) * 0.07;
+	// remendos de alcatrao novo
+	float patchy = smoothstep(0.73, 0.77, vnoise(wpos.xz * 0.06 + 13.0));
+	c = mix(c, vec3(0.10, 0.10, 0.11), patchy * 0.75);
+	// marcas dos pneus (mais escuras e polidas)
+	float tracks = smoothstep(0.13, 0.0, abs(x - 0.28)) + smoothstep(0.13, 0.0, abs(x - 0.72));
+	c *= 1.0 - 0.13 * tracks;
+	// valeta junto ao lancil (mais escura, com sujidade)
+	c *= 1.0 - 0.3 * smoothstep(0.86, 1.0, x);
+	// fissuras finas
+	float crack = 1.0 - smoothstep(0.0, 0.025, abs(vnoise(wpos.xz * 0.9 + 4.0) - 0.5));
+	c *= 1.0 - 0.35 * crack * closeby;
 	ALBEDO = c;
-	ROUGHNESS = 0.85;
+	ROUGHNESS = 0.88 - 0.18 * tracks;
+	SPECULAR = 0.35;
 }
 """
 
@@ -53,17 +76,20 @@ void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void fragment() {
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
-	float close = 1.0 - smoothstep(10.0, 35.0, dist);
-	vec2 p = wpos.xz * 9.0;
+	float closeby = 1.0 - smoothstep(10.0, 40.0, dist);
+	vec2 p = vec2(UV.y * 9.0, UV.x * 20.0);   // pedras alinhadas com a rua
 	p.x += step(1.0, mod(floor(p.y), 2.0)) * 0.5;
 	vec2 cell = floor(p);
 	vec2 f = fract(p);
 	float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-	float gap = (1.0 - smoothstep(0.04, 0.12, edge)) * close;
-	vec3 c = vec3(0.36, 0.35, 0.34) * (0.85 + 0.3 * hash(cell) * close);
-	c = mix(c, vec3(0.16, 0.16, 0.16), gap * 0.7);
+	float gap = (1.0 - smoothstep(0.04, 0.14, edge)) * closeby;
+	float bulge = 1.0 - pow(max(abs(f.x - 0.5), abs(f.y - 0.5)) * 2.0, 3.0);
+	vec3 c = vec3(0.37, 0.36, 0.35) * (0.82 + 0.3 * hash(cell) * closeby) * (0.9 + 0.1 * bulge * closeby);
+	c = mix(c, vec3(0.13, 0.13, 0.13), gap * 0.75);
+	float x = abs(UV.x);
+	c *= 1.0 - 0.25 * smoothstep(0.86, 1.0, x);
 	ALBEDO = c;
-	ROUGHNESS = 0.7;
+	ROUGHNESS = 0.55 + 0.35 * gap;
 }
 """
 
@@ -120,16 +146,16 @@ func _ready() -> void:
 	var data := _load_json(json_path)
 	if data.is_empty():
 		return
-	if antialiasing:
-		get_viewport().msaa_3d = Viewport.MSAA_2X
+	_setup_layer_materials()
 	if show_ground:
 		_add_ground(data["bounds"])
 	_add_water(data.get("water", []))
 	_add_areas(data.get("areas", []))
 	_add_paths(data.get("paths", []))
 	_add_roads(data["roads"], data.get("crossings", []))
-	_add_trams(data.get("trams", []))
+	_add_trams_rails(data.get("trams", []))
 	_add_buildings(data["buildings"])
+	_commit_layers()
 	_add_monuments(data.get("monuments", []))
 	if trees:
 		var real_trees: Array = data.get("trees", [])
@@ -139,6 +165,7 @@ func _ready() -> void:
 			_add_trees(data["roads"], data["buildings"])
 	if street_furniture:
 		_add_lamps(data["roads"], data["buildings"])
+		_add_bollards()
 		var signs := Node3D.new()
 		signs.set_script(load("res://street_signs.gd"))
 		add_child(signs)
@@ -146,8 +173,19 @@ func _ready() -> void:
 	_add_light_and_environment()
 	if drive_mode:
 		_spawn_car(data)
+		if trams and player != null:
+			var tram_node := Node3D.new()
+			tram_node.set_script(load("res://trams.gd"))
+			add_child(tram_node)
+			tram_node.call("setup", data.get("trams", []), road_height, player)
+			if guide != null:
+				guide.set("trams", tram_node)
 	else:
 		_add_fly_camera()
+	var q := Node.new()
+	q.set_script(load("res://quality.gd"))
+	add_child(q)
+	q.call("setup", sun, env, player)
 	print("Cidade criada: ", data["roads"].size(), " ruas, ", data["buildings"].size(), " edificios.")
 
 
@@ -171,13 +209,81 @@ func _make_material(color: Color) -> StandardMaterial3D:
 	return m
 
 
-func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	st.add_vertex(a)
-	st.add_vertex(b)
-	st.add_vertex(c)
-	st.add_vertex(a)
-	st.add_vertex(c)
-	st.add_vertex(d)
+func _shader_mat(code: String) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = code
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	return m
+
+
+# ================================================================ blocos (camadas)
+
+func _setup_layer_materials() -> void:
+	layer_mats["asphalt"] = _shader_mat(ASPHALT_SHADER)
+	layer_mats["sett"] = _shader_mat(SETT_SHADER)
+	layer_mats["calcada"] = _shader_mat(CALCADA_SHADER)
+	var marks := _make_material(Color(0.86, 0.86, 0.82))
+	marks.roughness = 0.6
+	layer_mats["marks"] = marks
+	var curb := _make_material(Color(0.66, 0.65, 0.62))
+	curb.roughness = 0.8
+	layer_mats["curb"] = curb
+	var rails := _make_material(Color(0.55, 0.55, 0.58))
+	rails.metallic = 0.9
+	rails.roughness = 0.25
+	layer_mats["rails"] = rails
+	var park := _make_material(Color(0.28, 0.42, 0.22))
+	park.roughness = 1.0
+	layer_mats["park"] = park
+	layer_mats["buildings"] = _make_building_material()
+
+
+## A SurfaceTool da camada "layer" no bloco onde fica o ponto p.
+func _st(layer: String, p: Vector2) -> SurfaceTool:
+	var key := "%s|%d|%d" % [layer, floori(p.x / CHUNK), floori(p.y / CHUNK)]
+	if not layers.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		if layer == "buildings":
+			st.set_smooth_group(-1)   # arestas vivas
+		layers[key] = st
+	return layers[key]
+
+
+## Transforma todas as camadas em malhas (uma por bloco) e da colisao aos edificios.
+func _commit_layers() -> void:
+	var n_chunks := 0
+	for key in layers.keys():
+		var layer: String = str(key).split("|")[0]
+		var st: SurfaceTool = layers[key]
+		st.generate_normals()
+		var mesh := st.commit()
+		if mesh.get_surface_count() == 0:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = layer_mats[layer]
+		if layer == "buildings":
+			mi.add_to_group("chunk_far")
+			mi.visibility_range_end = 900.0
+			var shape := mesh.create_trimesh_shape()
+			if shape != null:
+				shape.backface_collision = true
+				var cs := CollisionShape3D.new()
+				cs.shape = shape
+				var solid := StaticBody3D.new()
+				solid.add_child(cs)
+				add_child(solid)
+		else:
+			# coisas rasas nao fazem sombra (poupa muito a placa grafica)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.add_to_group("chunk")
+			mi.visibility_range_end = 500.0
+		add_child(mi)
+		n_chunks += 1
+	layers.clear()
+	print("Blocos da cidade: ", n_chunks)
 
 
 func _add_ground(bounds: Dictionary) -> void:
@@ -191,21 +297,32 @@ func _add_ground(bounds: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = plane
 	mi.position = Vector3((max_x + min_x) / 2.0, 0.0, (max_z + min_z) / 2.0)
-	mi.material_override = _make_material(Color(0.47, 0.46, 0.43))
+	mi.material_override = _make_material(Color(0.45, 0.44, 0.41))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 
+# ================================================================ ruas
+
+## Faixa (retangulo) de a ate b, com meia-largura n, a altura y.
+## Com uv = true guarda: UV.x = -1..1 de berma a berma, UV.y = metros ao longo da rua.
+func _ribbon(st: SurfaceTool, a: Vector2, b: Vector2, n: Vector2, y: float, uv: bool = false, v0: float = 0.0) -> void:
+	var v1 := v0 + a.distance_to(b)
+	var p1 := Vector3(a.x + n.x, y, a.y + n.y)
+	var p2 := Vector3(a.x - n.x, y, a.y - n.y)
+	var p3 := Vector3(b.x - n.x, y, b.y - n.y)
+	var p4 := Vector3(b.x + n.x, y, b.y + n.y)
+	var verts: Array[Vector3] = [p1, p2, p3, p1, p3, p4]
+	var uvs: Array[Vector2] = [Vector2(1.0, v0), Vector2(-1.0, v0), Vector2(-1.0, v1), Vector2(1.0, v0), Vector2(-1.0, v1), Vector2(1.0, v1)]
+	for i in range(6):
+		if uv:
+			st.set_uv(uvs[i])
+		st.add_vertex(verts[i])
+
+
 func _add_roads(roads: Array, crossings: Array = []) -> void:
-	var st := SurfaceTool.new()   # asfalto
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cb := SurfaceTool.new()   # paralelepipedos (ruas de pedra)
-	cb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var real_zebras := crossings.size() >= 10
 	var grid: Dictionary = {}     # para encontrar a rua mais perto de cada passadeira
-	var sw := SurfaceTool.new()   # passeios
-	sw.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var mk := SurfaceTool.new()   # marcas brancas: tracejado, linhas laterais, passadeiras
-	mk.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Cruzamentos: pontos que aparecem em mais do que uma rua.
 	var uses: Dictionary = {}
 	for road in roads:
@@ -217,7 +334,8 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 		var width: float = float(road["width"])
 		var half: float = width / 2.0
 		var dashed: bool = width >= 5.0 and not bool(road.get("oneway", false))
-		var cobbled: bool = str(road.get("surface", "asphalt")) == "sett"
+		var surf := "sett" if str(road.get("surface", "asphalt")) == "sett" else "asphalt"
+		var along := 0.0
 		for i in range(pts.size() - 1):
 			var a := Vector2(pts[i][0], pts[i][1])
 			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
@@ -227,8 +345,14 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 				continue
 			var u := dir / seg_len
 			var nrm := Vector2(-u.y, u.x)
-			_add_ribbon(cb if cobbled else st, a, b, nrm * half, road_height)
-			_add_ribbon(sw, a, b, nrm * (half + 2.2), road_height - 0.1)
+			var mid := (a + b) / 2.0
+			_ribbon(_st(surf, mid), a, b, nrm * half, road_height, true, along)
+			along += seg_len
+			# passeio (calcada) e lancil de granito
+			_ribbon(_st("calcada", mid), a, b, nrm * (half + 2.2), road_height - 0.1)
+			for sd in [-1.0, 1.0]:
+				var off: Vector2 = nrm * (half + 0.12) * float(sd)
+				_ribbon(_st("curb", mid), a + off, b + off, nrm * 0.13, road_height + 0.03)
 			var last_gk := Vector2i(999999, 999999)
 			for k in range(int(seg_len / 10.0) + 2):
 				var gp := a + u * minf(float(k) * 10.0, seg_len)
@@ -239,11 +363,12 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 				if not grid.has(gk):
 					grid[gk] = []
 				grid[gk].append([a, b, half])
+			var mk := _st("marks", mid)
 			# linhas continuas nas bermas
 			if width >= 6.0:
 				for sd in [-1.0, 1.0]:
 					var off: Vector2 = nrm * (half - 0.35) * float(sd)
-					_add_ribbon(mk, a + off, b + off, nrm * 0.06, road_height + 0.05)
+					_ribbon(mk, a + off, b + off, nrm * 0.06, road_height + 0.05)
 			# passadeiras perto dos cruzamentos (so se o mapa nao tiver as reais)
 			if seg_len > 16.0 and not real_zebras:
 				var ka := Vector2i(roundi(a.x * 10.0), roundi(a.y * 10.0))
@@ -256,9 +381,10 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 				var s := 1.0
 				while s < seg_len - 1.0:
 					var e := minf(s + 3.0, seg_len)
-					_add_ribbon(mk, a + u * s, a + u * e, nrm * 0.1, road_height + 0.06)
+					_ribbon(mk, a + u * s, a + u * e, nrm * 0.1, road_height + 0.06)
 					s += 7.0
 	# Passadeiras reais (OpenStreetMap): atravessam a rua mais perto.
+	# Ao lado de cada uma ficam pilaretes (como em Lisboa).
 	if real_zebras:
 		for cr in crossings:
 			var cpos := Vector2(float(cr[0]), float(cr[1]))
@@ -276,12 +402,14 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 			if best.is_empty():
 				continue
 			var su: Vector2 = (best[2] - best[1]).normalized()
+			var sn := Vector2(-su.y, su.x)
 			var q0: Vector2 = best[0]
-			_add_zebra(mk, q0 - su * 1.5, su, Vector2(-su.y, su.x), float(best[3]))
-	_commit_mesh(st, Color(0.16, 0.16, 0.17), false, ASPHALT_SHADER)
-	_commit_mesh(cb, Color(0.4, 0.4, 0.4), false, SETT_SHADER)
-	_commit_mesh(sw, Color(0.62, 0.60, 0.56), false, CALCADA_SHADER)
-	_commit_mesh(mk, Color(0.85, 0.85, 0.80), true)
+			var hw: float = float(best[3])
+			_add_zebra(_st("marks", q0), q0 - su * 1.5, su, sn, hw)
+			for lon in [-3.6, -2.4, 2.4, 3.6]:
+				for sd in [-1.0, 1.0]:
+					var bp: Vector2 = q0 + su * float(lon) + sn * (hw + 0.45) * float(sd)
+					bollard_spots.append(Transform3D(Basis(), Vector3(bp.x, road_height - 0.1 + 0.45, bp.y)))
 
 
 ## Passadeira: riscas brancas de 3 m, paralelas a rua, ao longo da largura.
@@ -289,45 +417,88 @@ func _add_zebra(st: SurfaceTool, start: Vector2, u: Vector2, nrm: Vector2, half:
 	var o := -half + 0.6
 	while o < half - 0.5:
 		var p := start + nrm * o
-		_add_ribbon(st, p, p + u * 3.0, nrm * 0.25, road_height + 0.05)
+		_ribbon(st, p, p + u * 3.0, nrm * 0.25, road_height + 0.05)
 		o += 1.0
 
 
-func _add_ribbon(st: SurfaceTool, a: Vector2, b: Vector2, n: Vector2, y: float) -> void:
-	_add_quad(
-		st,
-		Vector3(a.x + n.x, y, a.y + n.y),
-		Vector3(a.x - n.x, y, a.y - n.y),
-		Vector3(b.x - n.x, y, b.y - n.y),
-		Vector3(b.x + n.x, y, b.y + n.y)
-	)
+## Malha plana feita de triangulos (lista x, z, x, z, ...) na camada "layer", a altura y.
+func _tri_layer(tris: Array, layer: String, y: float) -> void:
+	var i := 0
+	while i + 5 < tris.size():
+		var a := Vector3(float(tris[i]), y, float(tris[i + 1]))
+		var b := Vector3(float(tris[i + 2]), y, float(tris[i + 3]))
+		var c := Vector3(float(tris[i + 4]), y, float(tris[i + 5]))
+		var st := _st(layer, Vector2((a.x + b.x + c.x) / 3.0, (a.z + b.z + c.z) / 3.0))
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(c)
+		i += 6
 
 
-func _commit_mesh(st: SurfaceTool, color: Color, unshaded: bool, shader_code: String = "") -> void:
-	st.generate_normals()
-	var mesh := st.commit()
-	if mesh.get_surface_count() == 0:
+func _add_water(tris: Array) -> void:
+	if tris.is_empty():
 		return
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	if shader_code != "":
-		var sh := Shader.new()
-		sh.code = shader_code
-		var sm := ShaderMaterial.new()
-		sm.shader = sh
-		mi.material_override = sm
-	else:
-		var m := _make_material(color)
-		if unshaded:
-			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mi.material_override = m
-	add_child(mi)
-
-
-func _add_buildings(buildings: Array) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)   # arestas vivas (sem sombreado "esborratado")
+	st.set_normal(Vector3.UP)
+	var i := 0
+	while i + 5 < tris.size():
+		st.add_vertex(Vector3(float(tris[i]), 0.22, float(tris[i + 1])))
+		st.add_vertex(Vector3(float(tris[i + 2]), 0.22, float(tris[i + 3])))
+		st.add_vertex(Vector3(float(tris[i + 4]), 0.22, float(tris[i + 5])))
+		i += 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _shader_mat(WATER_SHADER)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	print("Rio: ", int(tris.size() / 6.0), " triangulos")
+
+
+## Pracas e zonas pedonais (calcada) e jardins (relva).
+func _add_areas(areas: Array) -> void:
+	for ar in areas:
+		var kind := str(ar["kind"])
+		var tris: Array = ar["tris"]
+		if kind == "park":
+			_tri_layer(tris, "park", road_height - 0.14)
+		else:
+			_tri_layer(tris, "calcada", road_height - 0.12)
+
+
+## Ruas so para peoes (ex.: Rua Augusta): calcada, sem carros.
+func _add_paths(paths: Array) -> void:
+	for pth in paths:
+		var pts: Array = pth["points"]
+		var half: float = float(pth["width"]) / 2.0
+		for i in range(pts.size() - 1):
+			var a := Vector2(pts[i][0], pts[i][1])
+			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+			if a.distance_to(b) < 0.01:
+				continue
+			var u := (b - a).normalized()
+			_ribbon(_st("calcada", (a + b) / 2.0), a, b, Vector2(-u.y, u.x) * half, road_height - 0.09)
+
+
+## Carris do eletrico (bitola de 90 cm, como em Lisboa).
+func _add_trams_rails(lines: Array) -> void:
+	for line in lines:
+		for i in range(line.size() - 1):
+			var a := Vector2(line[i][0], line[i][1])
+			var b := Vector2(line[i + 1][0], line[i + 1][1])
+			if a.distance_to(b) < 0.01:
+				continue
+			var u := (b - a).normalized()
+			var nrm := Vector2(-u.y, u.x)
+			var st := _st("rails", (a + b) / 2.0)
+			for sd in [-0.45, 0.45]:
+				var off: Vector2 = nrm * float(sd)
+				_ribbon(st, a + off, b + off, nrm * 0.04, road_height + 0.03)
+
+
+# ================================================================ edificios
+
+func _add_buildings(buildings: Array) -> void:
 	var skipped := 0
 	# Cores tipicas das fachadas de Lisboa (quando o mapa nao diz a cor real).
 	var palette: Array[Color] = [
@@ -346,65 +517,112 @@ func _add_buildings(buildings: Array) -> void:
 		var poly := PackedVector2Array()
 		for p in b["points"]:
 			poly.append(Vector2(p[0], p[1]))
-		var h: float = float(b["height"])
-		var tris := Geometry2D.triangulate_polygon(poly)
-		if tris.is_empty():
+		var n := poly.size()
+		if n < 3:
 			skipped += 1
 			continue
+		var h: float = float(b["height"])
+		var centroid := Vector2.ZERO
+		for v in poly:
+			centroid += v
+		centroid /= float(n)
+		var st := _st("buildings", centroid)
 		var wall_color: Color = palette[(idx * 7 + int(absf(poly[0].x))) % palette.size()]
 		var real_col: String = str(b.get("color", ""))
 		if real_col.begins_with("#"):
 			wall_color = Color.html(real_col)
-		# Telhado (mais escuro)
-		st.set_color(wall_color.darkened(0.3))
-		for i in range(0, tris.size(), 3):
-			for k in range(3):
-				var v := poly[tris[i + k]]
-				st.add_vertex(Vector3(v.x, h, v.y))
+		# Estilo (no canal alfa da cor): 0 = simples, 0.35 = azulejos, 0.75 = varandas de ferro
+		var r := absf(sin(centroid.x * 12.9898 + centroid.y * 78.233))
+		var style := 0.0
+		if r < 0.16:
+			style = 0.35
+		elif r > 0.55:
+			style = 0.75
+		st.set_color(Color(wall_color.r, wall_color.g, wall_color.b, style))
 		# Paredes
-		st.set_color(wall_color)
-		for i in range(poly.size()):
+		for i in range(n):
 			var p1 := poly[i]
-			var p2 := poly[(i + 1) % poly.size()]
-			_add_quad(
-				st,
-				Vector3(p1.x, 0.0, p1.y),
-				Vector3(p2.x, 0.0, p2.y),
-				Vector3(p2.x, h, p2.y),
-				Vector3(p1.x, h, p1.y)
-			)
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _make_building_material()
-	add_child(mi)
-	# Colisoes: os edificios passam a ser solidos para o carro.
-	var shape := mi.mesh.create_trimesh_shape()
-	if shape != null:
-		shape.backface_collision = true
-		var cs := CollisionShape3D.new()
-		cs.shape = shape
-		var solid := StaticBody3D.new()
-		solid.add_child(cs)
-		add_child(solid)
+			var p2 := poly[(i + 1) % n]
+			if p1.distance_to(p2) < 0.05:
+				continue
+			_quad(st, Vector3(p1.x, 0.0, p1.y), Vector3(p2.x, 0.0, p2.y), Vector3(p2.x, h, p2.y), Vector3(p1.x, h, p1.y))
+			# Cornija: uma faixa de pedra saliente perto do topo (da relevo a fachada)
+			if h > 6.0:
+				var e := (p2 - p1).normalized()
+				var out := Vector2(-e.y, e.x)
+				if Geometry2D.is_point_in_polygon((p1 + p2) / 2.0 + out * 0.1, poly):
+					out = -out
+				var o1 := p1 + out * 0.35
+				var o2 := p2 + out * 0.35
+				var y0 := h - 0.75
+				var y1 := h - 0.45
+				_quad(st, Vector3(p1.x, y1, p1.y), Vector3(p2.x, y1, p2.y), Vector3(o2.x, y1, o2.y), Vector3(o1.x, y1, o1.y))
+				_quad(st, Vector3(o1.x, y0, o1.y), Vector3(o2.x, y0, o2.y), Vector3(o2.x, y1, o2.y), Vector3(o1.x, y1, o1.y))
+				_quad(st, Vector3(p1.x, y0, p1.y), Vector3(p2.x, y0, p2.y), Vector3(o2.x, y0, o2.y), Vector3(o1.x, y0, o1.y))
+		# Telhado: de 4 aguas nos predios pequenos e convexos, plano nos outros
+		var hull := Geometry2D.convex_hull(poly)
+		var area := absf(_poly_area(poly))
+		if hull.size() - 1 == n and n <= 8 and area < 900.0:
+			var apex := Vector3(centroid.x, h + clampf(sqrt(area) * 0.16, 1.2, 3.5), centroid.y)
+			for i in range(n):
+				var p1 := poly[i]
+				var p2 := poly[(i + 1) % n]
+				st.add_vertex(Vector3(p1.x, h, p1.y))
+				st.add_vertex(Vector3(p2.x, h, p2.y))
+				st.add_vertex(apex)
+		else:
+			var tris := Geometry2D.triangulate_polygon(poly)
+			if tris.is_empty():
+				skipped += 1
+				continue
+			for i in range(0, tris.size(), 3):
+				for k in range(3):
+					var v := poly[tris[i + k]]
+					st.add_vertex(Vector3(v.x, h, v.y))
 	if skipped > 0:
-		print("Edificios ignorados (forma invalida): ", skipped)
+		print("Edificios com forma estranha: ", skipped)
+
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
+	st.add_vertex(a)
+	st.add_vertex(c)
+	st.add_vertex(d)
+
+
+func _poly_area(poly: PackedVector2Array) -> float:
+	var s := 0.0
+	for i in range(poly.size()):
+		var a := poly[i]
+		var b := poly[(i + 1) % poly.size()]
+		s += a.x * b.y - b.x * a.y
+	return s / 2.0
 
 
 func _make_building_material() -> ShaderMaterial:
-	var sh := Shader.new()
-	sh.code = """
+	return _shader_mat("""
 shader_type spatial;
 render_mode cull_disabled;
 varying vec3 wpos;
 varying vec3 wnorm;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 void fragment() {
 	vec3 base = COLOR.rgb;
+	float style = COLOR.a;
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	float closeby = 1.0 - smoothstep(20.0, 70.0, dist);
 	float wall = step(abs(wnorm.y), 0.5);
 	float along = dot(wpos.xz, vec2(-wnorm.z, wnorm.x));
 	float bay = 3.0;
@@ -414,74 +632,136 @@ void fragment() {
 	float fy = fract(wpos.y / floor_h);
 	float ground = 1.0 - step(floor_h, wpos.y);
 	float h = hash(cell + floor(wpos.xz * 0.02) * 7.0);
+	vec3 stone = vec3(0.86, 0.84, 0.78);
 
-	// Janelas altas (estilo pombalino) com moldura de pedra
+	// Fachada: azulejos (azul e branco) num predio em cada seis
+	vec3 c = base;
+	if (style > 0.2 && style < 0.5) {
+		vec2 tp = vec2(along, wpos.y) / 0.14;
+		vec2 tf = fract(tp);
+		float motif = step(0.62, abs(sin(tf.x * 3.1416) * sin(tf.y * 3.1416))) + step(0.85, max(abs(tf.x - 0.5), abs(tf.y - 0.5)) * 2.0);
+		vec3 tiles = mix(vec3(0.90, 0.91, 0.93), vec3(0.18, 0.32, 0.62), clamp(motif, 0.0, 1.0));
+		c = mix(vec3(0.62, 0.68, 0.80), tiles, closeby);
+	}
+	// sujidade: escorridos verticais e mais escuro junto ao chao
+	float streak = vnoise(vec2(along * 2.5, wpos.y * 0.12));
+	c *= 0.9 + 0.12 * streak;
+	c *= 0.75 + 0.25 * smoothstep(0.0, 2.5, wpos.y);
+
+	// Janelas altas (pombalinas) com moldura de pedra e sombra no topo
 	float win = step(0.32, fx) * step(fx, 0.68) * step(0.16, fy) * step(fy, 0.84);
 	float frame = step(0.27, fx) * step(fx, 0.73) * step(0.11, fy) * step(fy, 0.89) - win;
-	// Res-do-chao: portas e montras
-	float shop = step(0.12, fx) * step(fx, 0.88) * step(fy, 0.80);
-	// Cornija (friso) entre andares
 	float cornice = step(0.955, fy);
+	float shop = step(0.12, fx) * step(fx, 0.88) * step(fy, 0.78);
+	float signb = step(0.12, fx) * step(fx, 0.88) * step(0.80, fy) * step(fy, 0.93);
 
-	vec3 stone = vec3(0.86, 0.84, 0.78);
-	vec3 glass = mix(vec3(0.09, 0.12, 0.17), vec3(0.28, 0.34, 0.42), h);
+	// Vidro: interior escuro + reflexo do ceu (mais forte de lado, como na realidade)
+	vec3 V = normalize(CAMERA_POSITION_WORLD - wpos);
+	float fres = pow(1.0 - clamp(abs(dot(V, wnorm)), 0.0, 1.0), 2.0);
+	vec3 inside_col = mix(vec3(0.04, 0.045, 0.05), vec3(0.16, 0.14, 0.11), h);
+	vec3 glass = mix(inside_col, vec3(0.55, 0.66, 0.80), 0.25 + 0.6 * fres);
+	float win_y = (fy - 0.16) / 0.68;
+	glass *= 1.0 - 0.45 * smoothstep(0.82, 1.0, win_y);   // sombra da padieira
 	vec3 shutter = vec3(0.16, 0.30, 0.22);
-	vec3 c = base;
+
 	if (ground > 0.5) {
-		c = mix(stone * 0.92, vec3(0.06, 0.07, 0.08), shop * wall);
+		c = mix(stone * 0.9, c, 0.2);
+		vec3 shop_glass = mix(vec3(0.03, 0.035, 0.04), vec3(0.45, 0.55, 0.68), 0.15 + 0.5 * fres);
+		c = mix(c, shop_glass, shop * wall);
+		vec3 sign_col = vec3(hash(cell + 3.0), hash(cell + 5.0), hash(cell + 9.0)) * 0.6 + 0.2;
+		c = mix(c, sign_col, signb * wall * step(0.5, h));
 	} else {
 		c = mix(c, stone, max(frame, cornice) * wall);
-		vec3 w = (h > 0.82) ? shutter : glass;
+		vec3 w = (h > 0.85) ? shutter : glass;
 		c = mix(c, w, win * wall);
+		// varandas de ferro forjado em baixo das janelas
+		if (style > 0.5 || h > 0.7) {
+			float rail_zone = step(0.24, fx) * step(fx, 0.76) * step(0.16, fy) * step(fy, 0.42);
+			float bars = step(0.55, fract(along * 14.0)) * closeby;
+			float top_bar = step(0.39, fy) * step(fy, 0.42);
+			float iron = rail_zone * max(bars * 0.85, top_bar);
+			c = mix(c, vec3(0.05, 0.06, 0.06), iron * wall);
+		}
 	}
-	// sujidade junto ao chao
-	c *= 0.78 + 0.22 * smoothstep(0.0, 2.5, wpos.y);
-	// Telhados de telha (terracota)
+	// Telhados de telha (terracota), com fiadas
 	float roof = 1.0 - wall;
-	vec3 tile = vec3(0.60, 0.29, 0.19) * (0.85 + 0.15 * step(0.5, fract(wpos.x * 2.5)));
-	tile *= 0.85 + 0.3 * hash(floor(wpos.xz * 0.05));
+	vec3 tile = vec3(0.60, 0.29, 0.19) * (0.82 + 0.18 * step(0.5, fract(wpos.x * 2.5 + wpos.z * 0.3)));
+	tile *= 0.85 + 0.25 * hash(floor(wpos.xz * 0.05));
+	tile *= 0.9 + 0.1 * step(0.5, fract(wpos.y * 4.0));
 	c = mix(c, tile, roof);
 	ALBEDO = c;
-	float glassy = (ground > 0.5) ? shop * wall : win * wall * step(h, 0.82);
-	ROUGHNESS = mix(0.9, 0.15, glassy);
-	METALLIC = 0.3 * glassy;
+	float glassy = (ground > 0.5) ? shop * wall : win * wall * step(h, 0.85);
+	ROUGHNESS = mix(0.88, 0.08, glassy);
+	METALLIC = 0.4 * glassy;
 }
-"""
-	var m := ShaderMaterial.new()
-	m.shader = sh
-	return m
+""")
 
+
+# ================================================================ ceu, sol, nevoeiro
 
 func _add_light_and_environment() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
-	sun.light_energy = 1.2
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40.0, -35.0, 0.0)
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 1.35
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 250.0
-	sun.shadow_blur = 1.5
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 90.0
+	sun.shadow_blur = 1.2
+	sun.add_to_group("sun")
 	add_child(sun)
 
+	# Nuvens: uma textura de ruido pintada no ceu
+	var fnl := FastNoiseLite.new()
+	fnl.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fnl.frequency = 0.006
+	fnl.fractal_octaves = 5
+	var clouds := NoiseTexture2D.new()
+	clouds.width = 1024
+	clouds.height = 512
+	clouds.seamless = true
+	clouds.noise = fnl
+	var ramp := Gradient.new()
+	ramp.set_offset(0, 0.48)
+	ramp.set_color(0, Color(1.0, 1.0, 1.0, 0.0))
+	ramp.set_offset(1, 0.78)
+	ramp.set_color(1, Color(1.0, 1.0, 1.0, 0.95))
+	clouds.color_ramp = ramp
+
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.22, 0.46, 0.82)
-	sky_mat.sky_horizon_color = Color(0.72, 0.83, 0.93)
-	sky_mat.ground_horizon_color = Color(0.72, 0.80, 0.86)
-	sky_mat.ground_bottom_color = Color(0.45, 0.50, 0.50)
+	sky_mat.sky_top_color = Color(0.20, 0.42, 0.78)
+	sky_mat.sky_horizon_color = Color(0.70, 0.80, 0.90)
+	sky_mat.sky_curve = 0.12
+	sky_mat.ground_horizon_color = Color(0.70, 0.78, 0.84)
+	sky_mat.ground_bottom_color = Color(0.40, 0.44, 0.45)
+	sky_mat.sun_angle_max = 25.0
+	sky_mat.sky_cover = clouds
+	sky_mat.sky_cover_modulate = Color(1.0, 1.0, 1.0, 0.85)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.8
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_energy = 0.75
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.74, 0.83, 0.92)
-	env.fog_density = 0.0008
+	env.fog_light_color = Color(0.72, 0.80, 0.88)
+	env.fog_density = 0.0035
+	env.fog_sky_affect = 0.2
+	env.glow_enabled = false
+	env.glow_intensity = 0.4
+	env.glow_bloom = 0.05
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 
+
+# ================================================================ arvores, candeeiros, pilaretes
 
 var _bgrid: Dictionary = {}       # grelha de 40 m -> indices dos edificios (para ser rapido)
 var _bgrid_boxes: Array = []
@@ -506,7 +786,7 @@ func _inside_building(pos: Vector2, polys: Array, boxes: Array) -> bool:
 	return false
 
 
-func _add_trees(roads: Array, buildings: Array) -> void:
+func _building_boxes(buildings: Array) -> Array:
 	var polys: Array = []
 	var boxes: Array = []
 	for bd in buildings:
@@ -522,13 +802,15 @@ func _add_trees(roads: Array, buildings: Array) -> void:
 			hi = Vector2(maxf(hi.x, v.x), maxf(hi.y, v.y))
 		polys.append(poly)
 		boxes.append(Rect2(lo - Vector2(1.0, 1.0), hi - lo + Vector2(2.0, 2.0)))
+	return [polys, boxes]
 
-	var spots: Array[Vector2] = []
+
+## Sem arvores reais no mapa: poe arvores ao longo das ruas.
+func _add_trees(roads: Array, buildings: Array) -> void:
+	var pb := _building_boxes(buildings)
+	var spots: Array = []
 	var side := 1.0
 	for road in roads:
-		var hw: String = str(road.get("highway", ""))
-		if hw.begins_with("motorway") or hw.begins_with("trunk"):
-			continue
 		var half: float = float(road["width"]) / 2.0
 		var pts: Array = road["points"]
 		var carry := 12.0
@@ -544,7 +826,7 @@ func _add_trees(roads: Array, buildings: Array) -> void:
 			while s < seg:
 				var spot := a + u * s + nrm * side * (half + 1.4)
 				side = -side
-				if not _inside_building(spot, polys, boxes):
+				if not _inside_building(spot, pb[0], pb[1]):
 					spots.append(spot)
 				s += 24.0
 			carry = s - seg
@@ -553,17 +835,41 @@ func _add_trees(roads: Array, buildings: Array) -> void:
 	_add_tree_meshes(spots)
 
 
-## Desenha arvores nas posicoes dadas (Vector2 ou [x, z]).
+## Copa "fofa": varias bolas deformadas juntas numa so malha.
+func _crown_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var blobs: Array[Vector4] = [Vector4(0.0, 0.0, 0.0, 1.6), Vector4(0.9, -0.2, 0.3, 1.1),
+		Vector4(-0.7, 0.1, -0.6, 1.15), Vector4(-0.2, 0.7, 0.5, 1.0), Vector4(0.4, 0.4, -0.8, 0.95)]
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 8
+	sphere.rings = 5
+	var arrays := sphere.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for bl in blobs:
+		var c := Vector3(bl.x, bl.y, bl.z)
+		for i in range(0, idx.size(), 3):
+			for k in [0, 1, 2]:
+				var v: Vector3 = verts[idx[i + k]] * 2.0 * bl.w
+				var bump := 1.0 + 0.12 * sin(v.x * 5.0 + v.y * 3.0) * cos(v.z * 4.0)
+				st.add_vertex(c + v * bump)
+	st.generate_normals()
+	return st.commit()
+
+
+## Arvores nas posicoes dadas (Vector2 ou [x, z]). Algumas sao jacarandas (roxas).
 func _add_tree_meshes(spots: Array) -> void:
 	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.12
-	trunk.bottom_radius = 0.18
-	trunk.height = 2.4
-	var crown := SphereMesh.new()
-	crown.radius = 1.8
-	crown.height = 3.6
+	trunk.top_radius = 0.11
+	trunk.bottom_radius = 0.2
+	trunk.height = 3.0
+	trunk.radial_segments = 6
+	trunk.rings = 1
+	var crown := _crown_mesh()
 	var trunk_t: Array[Transform3D] = []
 	var crown_t: Array[Transform3D] = []
+	var crown_c: Array[Color] = []
 	for item in spots:
 		var sp := Vector2.ZERO
 		if item is Vector2:
@@ -571,101 +877,131 @@ func _add_tree_meshes(spots: Array) -> void:
 		else:
 			sp = Vector2(float(item[0]), float(item[1]))
 		var sc := rng_scale(sp)
-		var bs := Basis().scaled(Vector3(sc, sc, sc))
-		trunk_t.append(Transform3D(bs, Vector3(sp.x, 1.2 * sc, sp.y)))
-		crown_t.append(Transform3D(bs, Vector3(sp.x, 3.6 * sc, sp.y)))
-	_add_multimesh(trunk, _make_material(Color(0.33, 0.22, 0.13)), trunk_t)
-	_add_multimesh(crown, _make_material(Color(0.20, 0.45, 0.20)), crown_t)
-
-
-## Malha plana feita de triangulos (lista x, z, x, z, ...) a altura y.
-func _tri_mesh(tris: Array, y: float) -> SurfaceTool:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)
-	var i := 0
-	while i + 5 < tris.size():
-		st.add_vertex(Vector3(float(tris[i]), y, float(tris[i + 1])))
-		st.add_vertex(Vector3(float(tris[i + 2]), y, float(tris[i + 3])))
-		st.add_vertex(Vector3(float(tris[i + 4]), y, float(tris[i + 5])))
-		i += 6
-	return st
-
-
-func _add_water(tris: Array) -> void:
-	if tris.is_empty():
-		return
-	var st := _tri_mesh(tris, 0.05)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var sh := Shader.new()
-	sh.code = WATER_SHADER
-	var m := ShaderMaterial.new()
-	m.shader = sh
-	mi.material_override = m
-	add_child(mi)
-	print("Rio: ", int(tris.size() / 6.0), " triangulos")
-
-
-## Pracas e zonas pedonais (calcada) e jardins (relva).
-func _add_areas(areas: Array) -> void:
-	for ar in areas:
-		var kind := str(ar["kind"])
-		var tris: Array = ar["tris"]
-		if kind == "park":
-			var st := _tri_mesh(tris, road_height - 0.14)
-			var mi := MeshInstance3D.new()
-			mi.mesh = st.commit()
-			mi.material_override = _make_material(Color(0.30, 0.45, 0.24))
-			add_child(mi)
+		var rot := Basis(Vector3.UP, sp.x * 0.37 + sp.y * 0.11)
+		var bs := rot.scaled(Vector3(sc, sc, sc))
+		trunk_t.append(Transform3D(bs, Vector3(sp.x, road_height - 0.1 + 1.5 * sc, sp.y)))
+		crown_t.append(Transform3D(bs, Vector3(sp.x, road_height - 0.1 + 4.3 * sc, sp.y)))
+		var r := absf(sin(sp.x * 3.17 + sp.y * 1.71))
+		if r < 0.12:
+			crown_c.append(Color(0.55, 0.42, 0.78))   # jacaranda
 		else:
-			_commit_mesh(_tri_mesh(tris, road_height - 0.12), Color.WHITE, false, CALCADA_SHADER)
+			crown_c.append(Color(0.20 + 0.12 * r, 0.38 + 0.12 * r, 0.16))
+	var bark := _make_material(Color(0.30, 0.22, 0.15))
+	bark.cull_mode = BaseMaterial3D.CULL_BACK
+	var leaves := StandardMaterial3D.new()
+	leaves.vertex_color_use_as_albedo = true
+	leaves.roughness = 0.95
+	_add_multimesh_chunked(trunk, bark, trunk_t, [])
+	_add_multimesh_chunked(crown, leaves, crown_t, crown_c)
+	print("Arvores: ", trunk_t.size())
 
 
-## Ruas so para peoes (ex.: Rua Augusta): calcada, sem carros.
-func _add_paths(paths: Array) -> void:
-	if paths.is_empty():
-		return
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for pth in paths:
-		var pts: Array = pth["points"]
-		var half: float = float(pth["width"]) / 2.0
+## Candeeiros de rua (estilo Lisboa: poste verde-escuro com lanterna).
+func _add_lamps(roads: Array, buildings: Array) -> void:
+	var pb := _building_boxes(buildings)
+	var pole_t: Array[Transform3D] = []
+	var head_t: Array[Transform3D] = []
+	var side := -1.0
+	for road in roads:
+		var half: float = float(road["width"]) / 2.0
+		var pts: Array = road["points"]
+		var carry := 6.0
 		for i in range(pts.size() - 1):
 			var a := Vector2(pts[i][0], pts[i][1])
 			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
-			if a.distance_to(b) < 0.01:
+			var seg := a.distance_to(b)
+			if seg < 0.01:
 				continue
-			var u := (b - a).normalized()
-			_add_ribbon(st, a, b, Vector2(-u.y, u.x) * half, road_height - 0.09)
-	_commit_mesh(st, Color.WHITE, false, CALCADA_SHADER)
-
-
-## Carris do eletrico (bitola de 90 cm, como em Lisboa).
-func _add_trams(trams: Array) -> void:
-	if trams.is_empty():
-		return
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for line in trams:
-		for i in range(line.size() - 1):
-			var a := Vector2(line[i][0], line[i][1])
-			var b := Vector2(line[i + 1][0], line[i + 1][1])
-			if a.distance_to(b) < 0.01:
-				continue
-			var u := (b - a).normalized()
+			var u := (b - a) / seg
 			var nrm := Vector2(-u.y, u.x)
-			for sd in [-0.45, 0.45]:
-				var off: Vector2 = nrm * float(sd)
-				_add_ribbon(st, a + off, b + off, nrm * 0.04, road_height + 0.03)
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var m := _make_material(Color(0.55, 0.55, 0.58))
-	m.metallic = 0.9
-	m.roughness = 0.25
-	mi.material_override = m
-	add_child(mi)
+			var s := carry
+			while s < seg:
+				var spot := a + u * s + nrm * side * (half + 0.9)
+				if not _inside_building(spot, pb[0], pb[1]):
+					pole_t.append(Transform3D(Basis(), Vector3(spot.x, road_height + 2.2, spot.y)))
+					var hp := spot - nrm * side * 0.5
+					var yaw := atan2(nrm.x * side, nrm.y * side)
+					head_t.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(hp.x, road_height + 4.4, hp.y)))
+				side = -side
+				s += 30.0
+			carry = s - seg
+	if pole_t.size() > 1500:
+		pole_t.resize(1500)
+		head_t.resize(1500)
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.06
+	pole.bottom_radius = 0.09
+	pole.height = 4.4
+	pole.radial_segments = 8
+	pole.rings = 1
+	var head := BoxMesh.new()
+	head.size = Vector3(0.35, 0.22, 1.1)
+	var pole_mat := _make_material(Color(0.10, 0.14, 0.12))
+	pole_mat.metallic = 0.4
+	_add_multimesh_chunked(pole, pole_mat, pole_t, [])
+	var lamp_mat := _make_material(Color(1.0, 0.92, 0.7))
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.9, 0.65)
+	lamp_mat.emission_energy_multiplier = 0.6
+	_add_multimesh_chunked(head, lamp_mat, head_t, [])
+	print("Candeeiros: ", pole_t.size())
+
+
+## Pilaretes junto as passadeiras (impedem o estacionamento, tipicos de Lisboa).
+func _add_bollards() -> void:
+	if bollard_spots.is_empty():
+		return
+	var m := CylinderMesh.new()
+	m.top_radius = 0.07
+	m.bottom_radius = 0.08
+	m.height = 0.9
+	m.radial_segments = 8
+	m.rings = 1
+	var mat := _make_material(Color(0.08, 0.11, 0.09))
+	mat.metallic = 0.3
+	mat.roughness = 0.5
+	_add_multimesh_chunked(m, mat, bollard_spots, [])
+	print("Pilaretes: ", bollard_spots.size())
+
+
+func rng_scale(p: Vector2) -> float:
+	# Tamanho "aleatorio" mas estavel, derivado da posicao.
+	return 0.8 + 0.5 * absf(sin(p.x * 12.9898 + p.y * 78.233))
+
+
+## Muitas copias do mesmo objeto, separadas por blocos (so os blocos perto sao desenhados).
+func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transform3D], colors: Array) -> void:
+	var groups: Dictionary = {}
+	for i in range(transforms.size()):
+		var o := transforms[i].origin
+		var key := Vector2i(floori(o.x / CHUNK), floori(o.z / CHUNK))
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(i)
+	for key in groups.keys():
+		var ids: Array = groups[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = not colors.is_empty()
+		mm.mesh = mesh
+		mm.instance_count = ids.size()
+		for j in range(ids.size()):
+			mm.set_instance_transform(j, transforms[int(ids[j])])
+			if mm.use_colors:
+				mm.set_instance_color(j, colors[int(ids[j])])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.visibility_range_end = 350.0
+		mmi.add_to_group("chunk")
+		add_child(mmi)
+
+
+func _add_fly_camera() -> void:
+	var cam := Camera3D.new()
+	cam.set_script(load("res://fly_camera.gd"))
+	add_child(cam)
+	cam.make_current()
 
 
 ## Monumentos e fontes (posicoes reais), com o tamanho de cada tipo:
@@ -730,94 +1066,6 @@ func _box_mesh(size: Vector3) -> BoxMesh:
 	return m
 
 
-## Candeeiros de rua (MultiMesh: muitos candeeiros por um desenho so).
-func _add_lamps(roads: Array, buildings: Array) -> void:
-	var polys: Array = []
-	var boxes: Array = []
-	for bd in buildings:
-		var poly := PackedVector2Array()
-		for p in bd["points"]:
-			poly.append(Vector2(p[0], p[1]))
-		if poly.size() < 3:
-			continue
-		var lo := poly[0]
-		var hi := poly[0]
-		for v in poly:
-			lo = Vector2(minf(lo.x, v.x), minf(lo.y, v.y))
-			hi = Vector2(maxf(hi.x, v.x), maxf(hi.y, v.y))
-		polys.append(poly)
-		boxes.append(Rect2(lo - Vector2(1.0, 1.0), hi - lo + Vector2(2.0, 2.0)))
-	var pole_t: Array[Transform3D] = []
-	var head_t: Array[Transform3D] = []
-	var side := -1.0
-	for road in roads:
-		var half: float = float(road["width"]) / 2.0
-		var pts: Array = road["points"]
-		var carry := 6.0
-		for i in range(pts.size() - 1):
-			var a := Vector2(pts[i][0], pts[i][1])
-			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
-			var seg := a.distance_to(b)
-			if seg < 0.01:
-				continue
-			var u := (b - a) / seg
-			var nrm := Vector2(-u.y, u.x)
-			var s := carry
-			while s < seg:
-				var spot := a + u * s + nrm * side * (half + 0.9)
-				if not _inside_building(spot, polys, boxes):
-					pole_t.append(Transform3D(Basis(), Vector3(spot.x, road_height + 2.2, spot.y)))
-					var hp := spot - nrm * side * 0.5
-					var yaw := atan2(nrm.x * side, nrm.y * side)
-					head_t.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(hp.x, road_height + 4.4, hp.y)))
-				side = -side
-				s += 30.0
-			carry = s - seg
-	if pole_t.size() > 1200:
-		pole_t.resize(1200)
-		head_t.resize(1200)
-	var pole := CylinderMesh.new()
-	pole.top_radius = 0.06
-	pole.bottom_radius = 0.09
-	pole.height = 4.4
-	var head := BoxMesh.new()
-	head.size = Vector3(0.35, 0.22, 1.1)
-	_add_multimesh(pole, _make_material(Color(0.12, 0.16, 0.14)), pole_t)
-	var lamp_mat := _make_material(Color(1.0, 0.92, 0.7))
-	lamp_mat.emission_enabled = true
-	lamp_mat.emission = Color(1.0, 0.9, 0.65)
-	lamp_mat.emission_energy_multiplier = 0.6
-	_add_multimesh(head, lamp_mat, head_t)
-	print("Candeeiros: ", pole_t.size())
-
-
-func rng_scale(p: Vector2) -> float:
-	# Tamanho "aleatorio" mas estavel, derivado da posicao.
-	return 0.8 + 0.5 * absf(sin(p.x * 12.9898 + p.y * 78.233))
-
-
-func _add_multimesh(mesh: Mesh, mat: Material, transforms: Array[Transform3D]) -> void:
-	if transforms.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = transforms.size()
-	for i in range(transforms.size()):
-		mm.set_instance_transform(i, transforms[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	add_child(mmi)
-
-
-func _add_fly_camera() -> void:
-	var cam := Camera3D.new()
-	cam.set_script(load("res://fly_camera.gd"))
-	add_child(cam)
-	cam.make_current()
-
-
 func _spawn_car(data: Dictionary) -> void:
 	var roads: Array = data["roads"]
 	# Comeca perto do Rossio (ou do centro do mapa), numa rua a direito.
@@ -864,8 +1112,10 @@ func _spawn_car(data: Dictionary) -> void:
 	car.position = Vector3(start.x, road_height, start.y)
 	car.rotation.y = atan2(-dir.x, -dir.y)
 	# Instrutor: percurso, instrucoes no ecra e velocimetro.
-	var guide := CanvasLayer.new()
+	guide = CanvasLayer.new()
 	guide.set_script(load("res://route_guide.gd"))
 	add_child(guide)
 	guide.set("map_data", data)
 	guide.call("setup", car, roads, road_height, self)
+	car.set("guide", guide)
+	player = car

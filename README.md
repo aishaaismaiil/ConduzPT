@@ -8,6 +8,9 @@ Prototipo em Godot 4.4 (renderer Compatibility).
 - `route_guide.gd` - instrutor: percurso, instrucoes, mini-mapa, pontos.
 - `traffic.gd` - transito.
 - `traffic_lights.gd` - semaforos, STOP e multas.
+- `car_mesh.gd` - modelos 3D feitos por codigo (carros, rodas, eletrico).
+- `trams.gd` - eletricos a circular.
+- `quality.gd` - qualidade dos graficos (tecla F).
 - `minimap.gd` - mini-mapa.
 - `street_signs.gd` - placas com os nomes das ruas e sinais de transito.
 - `fly_camera.gd` - camara livre (quando `Drive Mode` esta desligado).
