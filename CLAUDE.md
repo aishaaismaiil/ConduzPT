@@ -98,6 +98,12 @@ Godot e escolhe "substituir". Por isso:
   ignora modelos sem animacao e diz porque na Saida; 10 pessoas. O Auto da qualidade tinha descido
   para "Baixa" (sem espelhos, imagem pior): agora o Auto nunca desce abaixo de "Media" (so < 22 FPS)
   e os espelhos ficam sempre.
+- ALTURAS DOS PREDIOS: `tools/alturas_predios.py mapa.json g613.shp g611.shp` usa o 3D-GloBFP
+  (satelite, CC BY 4.0, figshare quadriculas 611 e 613, ficam no scratchpad) para os predios sem
+  altura no OSM (`h_real` false). Baixa 95%, Chelas 93% com altura real. Ordem para refazer um mapa:
+  osm_to_json.py -> alturas.py (terreno) -> alturas_predios.py. Creditos em CREDITOS.md.
+- LiDAR DGT: so com login dela (Keycloak); os links de download estao ligados a sessao de quem
+  pesquisa (os meus deram 403 para ela). Ela nao conseguiu descarregar pelo portal; ficou o 3D-GloBFP.
 - Entrega: dizer-lhe para copiar TUDO o que esta no ZIP e substituir (ela nao quer listas longas).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).

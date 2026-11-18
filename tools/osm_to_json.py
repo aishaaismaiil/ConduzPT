@@ -369,6 +369,7 @@ def convert(elements, water_elements, bbox):
                 continue   # as partes ficam para outra versao
             buildings.append({
                 "height": round(building_height(tags), 1),
+                "h_real": bool(tags.get("height") or tags.get("building:levels")),
                 "color": parse_color(tags.get("building:colour")),
                 "roof_color": parse_color(tags.get("roof:colour")),
                 "name": tags.get("name", ""),
