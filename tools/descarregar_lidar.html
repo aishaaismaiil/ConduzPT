@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt">
+<head><meta charset="utf-8"><title>Descarregar LiDAR (ConduzPT)</title>
+<style>
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;background:#f6f7f9;color:#1d2433}
+h1{font-size:26px} button{font-size:20px;padding:14px 26px;border-radius:10px;border:0;background:#1f6feb;color:#fff;cursor:pointer}
+button:disabled{background:#8aa} #estado{margin-top:18px;font-size:17px} li{margin:2px 0} .ok{color:#1a7f37}
+.box{background:#fff;border-radius:12px;padding:18px 22px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+</style></head>
+<body>
+<h1>Descarregar o LiDAR de Lisboa (DGT)</h1>
+<div class="box">
+<p><b>Antes:</b> inicia sessão em <a href="https://cdd.dgterritorio.gov.pt" target="_blank">cdd.dgterritorio.gov.pt</a> neste mesmo browser.</p>
+<p>Depois carrega no botão. São 44 ficheiros (~1 MB cada): Baixa e Chelas, superfície (MDS) e terreno (MDT).
+Se o browser perguntar <i>"Permitir vários downloads?"</i>, escolhe <b>Permitir</b>.</p>
+<button id="go">Descarregar tudo</button>
+<div id="estado"></div>
+</div>
+<p style="margin-top:22px;color:#555">No fim, os ficheiros <code>.tif</code> ficam na pasta Transferências.
+Arrasta-os todos para o GitHub (Add file &rarr; Upload files), no ramo do projeto.</p>
+<ol id="lista"></ol>
+<script>
+const FICHEIROS = [
+  {"zona":"chelas","nome":"MDS-2m-113198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/fdf8cb34be4ef557a688c5e073ecebed8fb02902a070fecac33e7aac3a2fbf37"},
+  {"zona":"chelas","nome":"MDS-2m-113199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/5798c6752396b0633f227f9c02a8e36765094378f0a7bb9d6a39f6cc9096f857"},
+  {"zona":"chelas","nome":"MDS-2m-113200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/b7f3acdf772e363dd461c50d5548e85ae56cac61562b4c356886f8f9c27d086e"},
+  {"zona":"chelas","nome":"MDS-2m-113201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/6c21812d9ea93acf8ef38ac422670964a5facedcf2c7f313bae9ad529567a942"},
+  {"zona":"chelas","nome":"MDS-2m-114198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/aeb18227acdc56aa06752d378f280eef14b7675d8e62fbb96098b02a0983997b"},
+  {"zona":"chelas","nome":"MDS-2m-114199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/68aba39cf9d021fac97ac9ff3f0de41baa4502db0e00299a03e74b7e46fbc49d"},
+  {"zona":"chelas","nome":"MDS-2m-114200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/ce15fc68be009f0defa6b172d3f5bfca7e8baca68af282219515980df1ea9c9e"},
+  {"zona":"chelas","nome":"MDS-2m-114201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/db0951e377a352b9701f43eb8f6ba787048347f93916b500c35ee3f05ef9df69"},
+  {"zona":"chelas","nome":"MDS-2m-115198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/58168456b645003e277b55ffebfd359075627db1b88d5b9cb90a0813b7911854"},
+  {"zona":"chelas","nome":"MDS-2m-115199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/28a551d207daba3c68570abe1992ae2b2cf531f8f214f3095b2c26c75c11ec80"},
+  {"zona":"chelas","nome":"MDS-2m-115200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/5f1e11836995a1d70a9d3b58267ef39a82ffda9924ce3c31c6cca99f89f42541"},
+  {"zona":"chelas","nome":"MDS-2m-115201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/bac8cb244a67fd96a5ed6f4c6c68f4a9b7e8d6d3cf310461156371acb95c904a"},
+  {"zona":"chelas","nome":"MDS-2m-116198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/7881a85de5307e0f0a34349fd3bd7e570a74567b89487e3e8426b840054a185c"},
+  {"zona":"chelas","nome":"MDS-2m-116199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/2a7ed0e52c9eb194724eca3ac38c232eb15a41abb43887fcac598b6edc5217e9"},
+  {"zona":"chelas","nome":"MDS-2m-116200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/036ef01a45bbcc0852a2602d58ed069f14569c9b7cc6fd33131b3f7272cc65c8"},
+  {"zona":"chelas","nome":"MDS-2m-116201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/8367f596dcd22bacdbe4e093bfc7d9d925926dfc894342d7d9c0c7168cf127a8"},
+  {"zona":"baixa","nome":"MDS-2m-111194-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/ba40cdd7d6f4990fa187146552bc1b0cf6ea42a69749813011440e2e66a43f63"},
+  {"zona":"baixa","nome":"MDS-2m-111195-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/ee2b36af18266512623280fa53db0c886fb1b3a94b372c86cf9ac0b516001be0"},
+  {"zona":"baixa","nome":"MDS-2m-112194-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/aa9d9c21d26fa20c0d4d806421ed7b599218ef09ed27360baad10efc986b330d"},
+  {"zona":"baixa","nome":"MDS-2m-112195-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/b03424c5df20b9f4b6a4afde668e39b0852af677dc38bb1db4847eb00f8ebc00"},
+  {"zona":"baixa","nome":"MDS-2m-113194-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/733b2b8617d233f93c4f6067653be55715bda86aec6f5c5402fb03e19ea0c27e"},
+  {"zona":"baixa","nome":"MDS-2m-113195-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/8934d2982d7bc4ce201dc12d4939c2313adfb9b7accbe6d8bdce65d420bd6b35"},
+  {"zona":"chelas","nome":"MDT-2m-113198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/99cc480c3f6697a9b9c517346df0becd8a7a8e7ca519556945e0a2145dba095c"},
+  {"zona":"chelas","nome":"MDT-2m-113199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/5aea46805d2f873e0f67f162b6d715ded8ee95e15be36f0dd0b2155c69da817b"},
+  {"zona":"chelas","nome":"MDT-2m-113200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/82495c6bff67e8e8c1d7f78fc80e0142790434697793c4beedec78c5092e3c18"},
+  {"zona":"chelas","nome":"MDT-2m-113201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/ccc5753bea3a94296fd2fec9be996212e0ca53e06cf2efd6a3e74cf9feacecac"},
+  {"zona":"chelas","nome":"MDT-2m-114198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/294459858e74c156d0814c67b7d58368442cd3aa58c598acad8a4978b90b0d61"},
+  {"zona":"chelas","nome":"MDT-2m-114199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/008be159fbc19eadb396a91b0a0bda6eebba6574026f9a7f29c969e4aca3fe0b"},
+  {"zona":"chelas","nome":"MDT-2m-114200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/9e7bfddecc5d7b0daf5de9cc29c63c5bb456698123e556dd4b55582699bf6e98"},
+  {"zona":"chelas","nome":"MDT-2m-114201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/898e2fee356eb668605ddd1f28755ee11f3a151feb7adc44f6ec16b020ffa5a0"},
+  {"zona":"chelas","nome":"MDT-2m-115198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/8f0faa580c6ef845625ff01c288d8be4971ecbecfc09586b7273c74d0e5f7c2a"},
+  {"zona":"chelas","nome":"MDT-2m-115199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/6953ab84952829e24ef1b88b764e52718b94f469df19cb6098f7768f8425fc0e"},
+  {"zona":"chelas","nome":"MDT-2m-115200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/1c6e8895efce976c30233b9877d0c3bffb0b4ea2b3493d80a975e4fc9a1bf451"},
+  {"zona":"chelas","nome":"MDT-2m-115201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/1cfc3e5fff860e2b3371cf83ad0e6d3247a470384e9892da760c2d9f5cae832c"},
+  {"zona":"chelas","nome":"MDT-2m-116198-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/836bcdb1a956fbd053127d86d856e556fb040b3e324c996ec6c374401b31a916"},
+  {"zona":"chelas","nome":"MDT-2m-116199-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/6dc58e34bbe31325360fb2dfbad6247ea0fca4da8e66fd732f074208a3b80503"},
+  {"zona":"chelas","nome":"MDT-2m-116200-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/1c12a0d3ed77535a8aa4989c35b3bae86d07f6bda40dafbc4bfedc727532553b"},
+  {"zona":"chelas","nome":"MDT-2m-116201-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/02fbeb149734e232f8f2eb9d41f1d8ab8ee523c2bffddd3a8434629a18228b16"},
+  {"zona":"baixa","nome":"MDT-2m-111194-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/b35e3ad3884a94ee887645a1d52ba4819062736ba7ae63da06cc816d1a4ac814"},
+  {"zona":"baixa","nome":"MDT-2m-111195-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/e7dc1794fe316774fb52c7b3fe07a4d9b12febfcca4a91251e6a87b2c1251d81"},
+  {"zona":"baixa","nome":"MDT-2m-112194-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/6f7fd93f917bc65f4ca52e0e1b18c1fa2d1888909e6e72525d738edf6748eb71"},
+  {"zona":"baixa","nome":"MDT-2m-112195-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/28b11f063a4092cdb9ff3870388d11805402a9a3b6185076ebf7c2d4afb9fc82"},
+  {"zona":"baixa","nome":"MDT-2m-113194-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/638f325c07c25258c7f6952d91340a337bc40c10539f5155e9a863e2900c4001"},
+  {"zona":"baixa","nome":"MDT-2m-113195-07-2024","url":"https://cdd.dgterritorio.gov.pt/dgt-be/v1/download/c0a5d255bdd36a32329e0b1444ec899d130a9b37d02b5d00c7aea4bca1dc6bf6"}
+];
+const lista = document.getElementById("lista");
+FICHEIROS.forEach(f => { const li = document.createElement("li"); li.id = f.nome; li.textContent = f.zona + " - " + f.nome; lista.appendChild(li); });
+document.getElementById("go").onclick = async () => {
+  const btn = document.getElementById("go"); btn.disabled = true;
+  const estado = document.getElementById("estado");
+  for (let i = 0; i < FICHEIROS.length; i++) {
+    const f = FICHEIROS[i];
+    estado.textContent = "A descarregar " + (i + 1) + " de " + FICHEIROS.length + "...";
+    const a = document.createElement("a"); a.href = f.url; a.download = f.nome + ".tif";
+    document.body.appendChild(a); a.click(); a.remove();
+    document.getElementById(f.nome).className = "ok";
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  estado.innerHTML = "<b>Feito!</b> Vê a pasta Transferências: devem estar l&aacute; 44 ficheiros .tif.";
+};
+</script>
+</body></html>
