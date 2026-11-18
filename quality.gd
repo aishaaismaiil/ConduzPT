@@ -6,10 +6,13 @@ extends Node
 ##   Baixa: resolucao 3D a 55%, sem sombras, sem espelho, ve-se ate 380 m.
 ##   Media: resolucao 3D a 75%, sombras perto, espelho, ve-se ate 600 m.
 ##   Alta:  resolucao 3D a 100%, sombras, arestas suaves (MSAA), brilho, ve-se ate 950 m.
+##   Ultra: so com o renderizador Forward+ (computador com placa grafica a serio):
+##          luz indireta (SDFGI), sombras de contacto (SSAO), reflexos (SSR),
+##          nevoeiro volumetrico, TAA, sombras ate 250 m, ve-se ate 1400 m.
 
-const NAMES: Array[String] = ["Baixa", "Média", "Alta"]
-const SCALE: Array[float] = [0.55, 0.75, 1.0]
-const VIEW: Array[float] = [380.0, 600.0, 950.0]
+const NAMES: Array[String] = ["Baixa", "Média", "Alta", "Ultra"]
+const SCALE: Array[float] = [0.55, 0.75, 1.0, 1.0]
+const VIEW: Array[float] = [380.0, 600.0, 950.0, 1400.0]
 
 var sun: DirectionalLight3D
 var env: Environment
@@ -21,6 +24,8 @@ var fps_avg: float = 60.0
 var low_t: float = 0.0
 var high_t: float = 0.0
 var hold_t: float = 5.0
+var max_level: int = 2
+var forward_plus: bool = false
 
 
 func setup(s: DirectionalLight3D, e: Environment, c: Node) -> void:
@@ -36,6 +41,12 @@ func setup(s: DirectionalLight3D, e: Environment, c: Node) -> void:
 	label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
 	label.add_theme_constant_override("outline_size", 5)
 	layer.add_child(label)
+	var method := str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "gl_compatibility"))
+	forward_plus = method == "forward_plus"
+	max_level = 3 if forward_plus else 2
+	if forward_plus:
+		level = 2
+	print("Renderizador: ", method, " (nivel maximo: ", NAMES[max_level], ")")
 	apply()
 
 
@@ -43,14 +54,25 @@ func apply() -> void:
 	var vp := get_viewport()
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = SCALE[level]
-	vp.msaa_3d = Viewport.MSAA_2X if level == 2 else Viewport.MSAA_DISABLED
+	vp.msaa_3d = Viewport.MSAA_2X if level >= 2 else Viewport.MSAA_DISABLED
 	var view: float = VIEW[level]
 	if sun != null:
 		sun.shadow_enabled = level >= 1
-		sun.directional_shadow_max_distance = 70.0 if level == 1 else 140.0
+		sun.directional_shadow_max_distance = [0.0, 70.0, 140.0, 250.0][level]
+		if level == 3:
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	if env != null:
 		env.fog_density = 2.3 / view
-		env.glow_enabled = level == 2
+		env.glow_enabled = level >= 2
+		# Efeitos que so existem no Forward+ (num computador com placa grafica a serio)
+		if forward_plus:
+			var ultra := level == 3
+			env.ssao_enabled = ultra
+			env.ssr_enabled = ultra
+			env.sdfgi_enabled = ultra
+			env.volumetric_fog_enabled = ultra
+			env.volumetric_fog_density = 0.004
+			vp.use_taa = ultra
 	for n in get_tree().get_nodes_in_group("chunk"):
 		(n as GeometryInstance3D).visibility_range_end = view * 0.75
 	for n in get_tree().get_nodes_in_group("chunk_far"):
@@ -72,7 +94,7 @@ func _input(event: InputEvent) -> void:
 	if auto:
 		auto = false
 		level = 0
-	elif level < 2:
+	elif level < max_level:
 		level += 1
 	else:
 		auto = true
@@ -95,7 +117,7 @@ func _process(delta: float) -> void:
 		low_t += delta
 	else:
 		low_t = 0.0
-	if fps_avg > 55.0 and level < 2:
+	if fps_avg > 55.0 and level < max_level:
 		high_t += delta
 	else:
 		high_t = 0.0

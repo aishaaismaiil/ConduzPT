@@ -418,7 +418,22 @@ def convert(elements, water_elements, bbox):
     seen = set()
     uniq = []
     # escolas de conducao e outros pontos de interesse ficam primeiro na lista
-    pois.sort(key=lambda q: 0 if q["kind"] == "escola de condução" else 1)
+    # Lugares acrescentados a mao (tools/lugares_extra.json): ficam no meio da rua indicada
+    import os
+    extra_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lugares_extra.json")
+    if os.path.exists(extra_path):
+        with open(extra_path, encoding="utf-8") as f:
+            for ex in json.load(f):
+                pos = None
+                if "street" in ex:
+                    cands = [r for r in roads if r["name"] == ex["street"]]
+                    if cands:
+                        r = max(cands, key=lambda q: len(q["points"]))
+                        pos = r["points"][len(r["points"]) // 2]
+                if pos is not None:
+                    pois.append({"name": ex["name"], "kind": ex.get("kind", ""), "pos": pos})
+    order = {"centro de exames": 0, "escola de condução": 1}
+    pois.sort(key=lambda q: order.get(q["kind"], 2))
     for pl in pois + places:
         if pl["name"].split(" ")[0] in ("Beco", "Pátio", "Rua", "Travessa", "Calçada", "Escadinhas"):
             continue

@@ -8,7 +8,7 @@ const MODES: Array = [
 	["aleatorio", "Percursos aleatórios pela zona"],
 	["livre", "Condução livre (sem percurso, as regras contam na mesma)"],
 ]
-const POI_WORDS: Array[String] = ["escola de condução", "supermercado", "centro comercial", "bomba de gasolina",
+const POI_WORDS: Array[String] = ["centro de exames", "escola de condução", "supermercado", "centro comercial", "bomba de gasolina",
 	"hospital", "estação", "universidade"]
 
 var loader: Node
@@ -125,9 +125,9 @@ func _on_map(idx: int) -> void:
 		start_list.add_item(t)
 		dest_list.add_item(t)
 		var low := t.to_lower()
-		if not found_school and (kind == "escola de condução" or low.contains("pedro iv")):
+		if not found_school and (kind == "centro de exames" or kind == "escola de condução" or low.contains("pedro iv")):
 			start_sel = i
-			found_school = kind == "escola de condução"
+			found_school = kind == "centro de exames" or kind == "escola de condução"
 		if not found_shop and (low.contains("continente") or kind == "supermercado" or kind == "centro comercial"):
 			dest_sel = i
 			found_shop = low.contains("continente")

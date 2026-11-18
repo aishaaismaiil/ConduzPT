@@ -122,6 +122,12 @@ Godot e escolhe "substituir". Por isso:
   graus, juntar com `tools/juntar_osm.py` e converter com
   `--bbox 38.7380,-9.1300,38.7700,-9.0900`. Centro de exames do IMT nao aparece no OSM.
 - Ela pensou em mudar para Unity/Unreal; recomendei ficar no Godot (o limite e a arte e o Mac).
+- Ela tem um PC fixo (placa desconhecida). Plano: copiar o projeto para la, mudar o renderizador
+  para Forward+; quality.gd deteta-o e acrescenta o nivel "Ultra" (SDFGI, SSAO, SSR, nevoeiro
+  volumetrico, TAA). Centro de exames: R. Andre Vidal de Negreiros 30B, posto por
+  `tools/lugares_extra.json` (meio da rua, nao ha numeros de porta no OSM).
+- Visao de futuro dela: modo aprender, missoes tipo GTA (gasolina, inscrever na escola, ir buscar
+  alguem), online, objetos com fisica (bater e reagir).
 - Ela quer realismo "como os olhos": pessoas realistas e maos exigem modelos (Mixamo/Sketchfab).
 
 ## Proximos passos (ideias, por ordem)
