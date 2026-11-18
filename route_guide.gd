@@ -142,7 +142,7 @@ func _build_hud() -> void:
 	_style_label(score_label, 28)
 	add_child(score_label)
 	help_label = Label.new()
-	help_label.text = "R: novo percurso   T: repor o carro   Espaço: travão de mão"
+	help_label.text = "R: novo percurso   T: repor o carro   Espaço: travão de mão   C: câmara   Q/E: olhar   X: trás   M: espelho"
 	_style_label(help_label, 16)
 	add_child(help_label)
 	minimap = Control.new()
