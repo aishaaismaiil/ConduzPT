@@ -22,6 +22,7 @@ var data: Dictionary = {}
 var places: Array = []
 var map_opt: OptionButton
 var mode_opt: OptionButton
+var style_opt: OptionButton
 var start_list: ItemList
 var dest_list: ItemList
 var info: Label
@@ -89,6 +90,17 @@ func setup(l: Node, m: Array) -> void:
 		mode_opt.add_item(t)
 	row2.add_child(mode_opt)
 	box.add_child(row2)
+
+	var row3 := HBoxContainer.new()
+	row3.add_child(_label("Estilo gráfico:  ", 20, Color.WHITE))
+	style_opt = OptionButton.new()
+	style_opt.add_theme_font_size_override("font_size", 20)
+	style_opt.add_item("Realista")
+	style_opt.add_item("Anime (cel-shading, tipo Genshin / Zelda)")
+	if FileAccess.file_exists("user://estilo.txt") and FileAccess.get_file_as_string("user://estilo.txt") == "anime":
+		style_opt.select(1)
+	row3.add_child(style_opt)
+	box.add_child(row3)
 
 	var go := Button.new()
 	go.text = "  Começar a conduzir  "
@@ -162,8 +174,12 @@ func _on_map(idx: int) -> void:
 
 
 func _on_go() -> void:
+	var style := "anime" if style_opt.selected == 1 else "realista"
+	var fs := FileAccess.open("user://estilo.txt", FileAccess.WRITE)   # lembra a escolha
+	if fs != null:
+		fs.store_string(style)
 	var choice := {"mode": str(MODES[mode_opt.selected][0]), "start": Vector2.ZERO, "start_label": "",
-		"dest": Vector2.ZERO, "dest_label": ""}
+		"dest": Vector2.ZERO, "dest_label": "", "style": style}
 	var s_items := start_list.get_selected_items()
 	var d_items := dest_list.get_selected_items()
 	if s_items.size() > 0:

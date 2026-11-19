@@ -128,7 +128,57 @@ static func mat(c: Color, metal: float, rough: float) -> StandardMaterial3D:
 	m.metallic = metal
 	m.roughness = rough
 	m.metallic_specular = 0.6
+	style_material(m)
 	return m
+
+
+# ================================================================ estilo grafico (Realista / Anime)
+
+## true se no menu se escolheu o estilo "Anime" (cel-shading).
+static func toon_on() -> bool:
+	return Engine.has_meta("estilo_anime") and bool(Engine.get_meta("estilo_anime"))
+
+
+## Prepara um material: (1) acaba com as "transparencias" falsas dos modelos descarregados
+## (texturas com canal alfa faziam carros e pessoas meio transparentes); (2) no estilo Anime,
+## luz em degraus (cel-shading) e um brilho na silhueta, como nos desenhos animados.
+static func style_material(mt: Material) -> void:
+	var m := mt as StandardMaterial3D
+	if m == null:
+		return
+	var nm := m.resource_name.to_lower()
+	var is_glass := nm.contains("glass") or nm.contains("vidro") or nm.contains("window") or nm.contains("windshield") or m.albedo_color.a < 0.9
+	if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and not is_glass:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.5
+	if toon_on():
+		m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+		m.rim_enabled = true
+		m.rim = 0.3
+		m.rim_tint = 0.6
+
+
+static func style_mesh(mesh: Mesh) -> void:
+	if mesh == null:
+		return
+	for si in range(mesh.get_surface_count()):
+		style_material(mesh.surface_get_material(si))
+
+
+## Aplica o estilo a tudo dentro de um no (personagens do Mixamo, por exemplo).
+static func style_node(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh != null:
+			for si in range(mi.mesh.get_surface_count()):
+				var m := mi.get_active_material(si)
+				if m is StandardMaterial3D:
+					var m2 := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+					style_material(m2)
+					mi.set_surface_override_material(si, m2)
+	for c in n.get_children():
+		style_node(c)
 
 
 static func glow(c: Color, energy: float) -> StandardMaterial3D:
@@ -437,6 +487,7 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 			st2.commit(out)   # plano B: como antes (sem corrigir as normais)
 		if out.get_surface_count() > before and g2[1] != null:
 			out.surface_set_material(out.get_surface_count() - 1, g2[1])
+	style_mesh(out)
 	return out
 
 

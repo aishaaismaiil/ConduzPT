@@ -218,6 +218,15 @@ Godot e escolhe "substituir". Por isso:
   `fault_marks` (cruzes vermelhas no mapa). car.gd `faults_log` [{msg, pts, pos}] em warn() com pts > 0.
   Transito 34 carros, pessoas 16. Jogo cozy: CLAUDE.md proprio enviado para a pasta dela no PC LG.
 
+- Ronda 18 (ela quase desistiu: "parece tudo podre"; 12 FPS em Baixa = limite do Mac): ESTILO ANIME
+  opcional (menu "Estilo grafico", guardado em user://estilo.txt; Engine meta "estilo_anime";
+  `CarMesh.toon_on()`). city_loader `TOON_LIGHT` (light() em degraus) acrescentado aos shaders da cidade;
+  StandardMaterial3D com DIFFUSE_TOON/SPECULAR_TOON + rim (`CarMesh.style_material/style_mesh/
+  style_node`); ceu desenhado, cores saturadas (adjustment), Filmic. style_material tambem corrige as
+  TRANSPARENCIAS falsas (alpha -> scissor, exceto vidro) - era o carro "as manchas" e os bonecos
+  transparentes. Escala 3D Baixa 0.65 / Media 0.8. Ideias seguintes: preencher ruas (floreiras, toldos,
+  arvores, pessoas) no mesmo estilo; contornos; personagens VRoid (VRM) se ela quiser.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

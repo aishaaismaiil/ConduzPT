@@ -6,6 +6,8 @@ extends Node3D
 
 @export var count: int = 16
 
+const CarMesh := preload("res://car_mesh.gd")
+
 var guide: Node
 var player: Node3D
 var models: Array = []           # PackedScene
@@ -134,6 +136,7 @@ func _spawn(pd: Dictionary) -> void:
 	if node == null:
 		return
 	add_child(node)
+	CarMesh.style_node(node)   # sem transparencias falsas; cel-shading no estilo Anime
 	var h := _model_height(node)
 	if h > 3.5 or (h > 0.01 and h < 0.9):
 		var k := 1.75 / h

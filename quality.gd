@@ -11,7 +11,7 @@ extends Node
 ##          nevoeiro volumetrico, TAA, sombras ate 250 m, ve-se ate 1400 m.
 
 const NAMES: Array[String] = ["Baixa", "Média", "Alta", "Ultra"]
-const SCALE: Array[float] = [0.5, 0.7, 1.0, 1.0]
+const SCALE: Array[float] = [0.65, 0.8, 1.0, 1.0]   # menos de 0,65 fica tudo "aos quadradinhos"
 const VIEW: Array[float] = [380.0, 600.0, 950.0, 1400.0]
 
 var sun: DirectionalLight3D

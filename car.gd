@@ -404,7 +404,7 @@ func _paint_body(mesh: ArrayMesh, col: Color) -> void:
 	var best_n := 0
 	for si in range(mesh.get_surface_count()):
 		var m := mesh.surface_get_material(si) as StandardMaterial3D
-		if m == null or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.albedo_color.a < 0.9:
+		if m == null or m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA or m.albedo_color.a < 0.9:
 			continue
 		var n := mesh.surface_get_array_len(si)
 		if n > best_n:

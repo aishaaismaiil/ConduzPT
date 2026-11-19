@@ -262,6 +262,8 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	if data.is_empty():
 		return
 	t0 = Time.get_ticks_msec()
+	Engine.set_meta("estilo_anime", str(choice.get("style", "realista")) == "anime")
+	print("Estilo grafico: ", "Anime (cel-shading)" if CarMesh.toon_on() else "Realista")
 	obj = Node3D.new()
 	obj.set_script(load("res://objetos.gd"))
 	add_child(obj)
@@ -355,11 +357,27 @@ func _make_material(color: Color) -> StandardMaterial3D:
 	m.albedo_color = color
 	# Desliga o "culling" para nao dependermos da orientacao dos triangulos.
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	CarMesh.style_material(m)
 	return m
+
+
+## Luz em degraus (cel-shading) para os shaders da cidade no estilo Anime: a parte ao sol fica
+## de uma cor so, a parte na sombra de outra, com uma passagem rapida - como no Genshin/Zelda.
+const TOON_LIGHT := """
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float lit = smoothstep(0.0, 0.08, ndl) * smoothstep(0.35, 0.55, ATTENUATION);
+	DIFFUSE_LIGHT += mix(0.42, 1.0, lit) * LIGHT_COLOR / 2.0;
+	float sp = smoothstep(0.93, 0.95, dot(reflect(-LIGHT, NORMAL), VIEW)) * lit;
+	SPECULAR_LIGHT += sp * 0.15 * LIGHT_COLOR / 2.0;
+}
+"""
 
 
 func _shader_mat(code: String) -> ShaderMaterial:
 	var sh := Shader.new()
+	if CarMesh.toon_on() and not code.contains("void light()") and code.contains("spatial"):
+		code += TOON_LIGHT
 	sh.code = code
 	var m := ShaderMaterial.new()
 	m.shader = sh
@@ -1648,6 +1666,26 @@ func _add_light_and_environment() -> void:
 	env.glow_enabled = false
 	env.glow_intensity = 0.4
 	env.glow_bloom = 0.05
+	if CarMesh.toon_on():
+		# ESTILO ANIME: ceu desenhado (azul vivo, nuvens de contorno nitido), cores mais vivas,
+		# sombras mais claras (nada de pretos), luz quente de fim de tarde.
+		ramp.set_offset(0, 0.56)
+		ramp.set_offset(1, 0.60)
+		ramp.set_color(1, Color(1.0, 1.0, 1.0, 1.0))
+		sky_mat.sky_top_color = Color(0.16, 0.45, 0.92)
+		sky_mat.sky_horizon_color = Color(0.72, 0.88, 1.0)
+		sky_mat.ground_horizon_color = Color(0.72, 0.88, 1.0)
+		sky_mat.sky_cover_modulate = Color(1.0, 1.0, 1.0, 1.0)
+		sky.sky_material = sky_mat
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 1.1
+		env.ambient_light_energy = 1.05
+		env.adjustment_enabled = true
+		env.adjustment_saturation = 1.35
+		env.adjustment_contrast = 1.06
+		env.fog_light_color = Color(0.75, 0.87, 1.0)
+		sun.light_color = Color(1.0, 0.93, 0.82)
+		sun.shadow_blur = 0.4
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)

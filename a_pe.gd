@@ -13,6 +13,8 @@ const WALK := 1.5      # m/s (passo normal)
 const RUN := 4.2       # m/s (a correr)
 const EYE := 1.62      # altura dos olhos
 
+const CarMesh := preload("res://car_mesh.gd")
+
 var car: Node3D
 var loader: Node
 var cam: Camera3D
@@ -87,6 +89,7 @@ func _load_avatar() -> void:
 		head.position.y = 1.62
 		avatar.add_child(head)
 	add_child(avatar)
+	CarMesh.style_node(avatar)   # sem transparencias falsas; cel-shading no estilo Anime
 	avatar.rotation.y = PI   # os modelos do Mixamo olham para +Z; aqui a frente e -Z
 	var h := _height(avatar)
 	if h > 0.01 and (h > 2.3 or h < 1.3):
