@@ -192,6 +192,15 @@ Godot e escolhe "substituir". Por isso:
   car.gd `_build_contact_shadow` (sombra de contacto por baixo do carro).
   Entrega por zip no scratchpad via SendUserFile (pastas texturas e modelos_extra + .gd).
 
+- Ronda 15: PC fixo dela = i5-3470 + Intel HD Graphics (2012), 8 GB: mais fraco que o Mac, nao serve
+  (sugerido GTX 1050 Ti usada ~70 EUR). Visao dela: simulador de EXAME em Lisboa com "dicas locais".
+  ZONAS ARMADILHA (route_guide `_find_traps`/`_add_trap`, `traps`): rotunda com 2+ faixas, carris de
+  eletrico, subida/descida > 7 %, paralelepipedo, limite que baixa, entrada em via rapida, STOP/
+  cedencia, cruzamento sem sinais em rua calma (prioridade a direita); max 1 a cada 120 m; dica a 80 m
+  (warn + voz), laranja no mapa. Armadilhas a mao: res://armadilhas.json [{"pos":[x,z],"texto":...}].
+  a_pe.gd: personagem visivel (1.o modelo animado de pessoas/, anda/para/corre), camara por tras, C troca.
+  Proxima ronda prometida: visual estilizado (ou prototipo cozy) - ela deixou-me escolher.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

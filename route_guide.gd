@@ -39,6 +39,9 @@ var dest_point: Vector2 = Vector2.ZERO
 var dest_label: String = ""
 var going_back: bool = false
 var edge_round: Dictionary = {}   # Vector2i(a, b) -> true se o troco e de uma rotunda
+var edge_tram: Dictionary = {}    # Vector2i(a, b) -> true se tem carris de eletrico
+var edge_hw: Dictionary = {}      # Vector2i(a, b) -> tipo de via do OSM (residential, trunk_link...)
+var traps: Array = []             # ZONAS ARMADILHA do percurso: {pos, text, said}
 var edge_lanes: Dictionary = {}   # Vector2i(a, b) -> numero de faixas nesse sentido
 var lane_warned: bool = false
 var blink_ok: bool = false        # o pisca certo esteve ligado perto da manobra
@@ -144,6 +147,11 @@ func _build_graph() -> void:
 				edge_lanes[Vector2i(id, prev)] = maxi(l_bw, 1)
 				if is_round:
 					edge_round[Vector2i(prev, id)] = true
+				if bool(road.get("tram", false)):
+					edge_tram[Vector2i(prev, id)] = true
+					edge_tram[Vector2i(id, prev)] = true
+				edge_hw[Vector2i(prev, id)] = str(road.get("highway", ""))
+				edge_hw[Vector2i(id, prev)] = str(road.get("highway", ""))
 				if not oneway:
 					edge_name[Vector2i(id, prev)] = nm
 				adj[prev][id] = true
@@ -492,6 +500,7 @@ func _new_route() -> void:
 	for k in range(route_pts.size() - 1):
 		route_len += route_pts[k].distance_to(route_pts[k + 1])
 
+	_find_traps(path)
 	_draw_route(path)
 	_make_marker(last_pos)
 	if place_name != "":
@@ -500,6 +509,101 @@ func _new_route() -> void:
 		_say("Vamos" + from_txt + " até " + place_name + ".")
 	else:
 		_say("Novo percurso. Siga as instruções.")
+
+
+## ZONAS ARMADILHA: os sitios do percurso onde se chumba no exame em Lisboa por nao se
+## conhecer a cidade. Descobertas a partir dos dados reais do mapa; o instrutor da a dica
+## uns 80 m antes (texto + voz) e aparecem a laranja no mapa.
+func _find_traps(path: PackedInt64Array) -> void:
+	traps.clear()
+	var stops: Array = map_data.get("stops", [])
+	var signals: Array = map_data.get("signals", [])
+	var in_round := false
+	var prev_lim := -1.0
+	for j in range(path.size() - 1):
+		var a := int(path[j])
+		var b := int(path[j + 1])
+		var e := Vector2i(a, b)
+		var pa: Vector2 = id_to_pos[a]
+		var pb: Vector2 = id_to_pos[b]
+		var seg := pa.distance_to(pb)
+		var hw := str(edge_hw.get(e, ""))
+		# rotunda grande (2+ faixas): a escolha de faixa e o que mais se falha
+		var is_r: bool = edge_round.get(e, false)
+		if is_r and not in_round:
+			if int(edge_lanes.get(e, 1)) >= 2:
+				_add_trap(pa, "Rotunda com várias faixas: para sair na 1.ª ou 2.ª saída fique na faixa da direita; para sair mais à frente use a interior e passe para a direita antes de sair, sempre com pisca.")
+		in_round = is_r
+		# carris do eletrico
+		if edge_tram.get(e, false):
+			_add_trap(pa, "Carris do elétrico: não pare em cima deles e cuidado com a aderência (com chuva escorregam). O elétrico não se desvia de ninguém.")
+		# subidas e descidas a serio (Lisboa e cheia delas)
+		if seg > 15.0:
+			var grade := (_gh(pb) - _gh(pa)) / seg
+			if grade > 0.07:
+				_add_trap(pa, "Subida íngreme: se tiver de parar aqui, puxe o travão de mão (Espaço) e arranque sem descair. É um clássico do exame.")
+			elif grade < -0.07:
+				_add_trap(pa, "Descida acentuada: use uma mudança baixa (travão-motor) e não vá só com o travão. Cuidado com quem atravessa em baixo.")
+		# paralelepipedos
+		if str(edge_surface.get(e, "asphalt")) == "sett":
+			_add_trap(pa, "Piso em paralelepípedo (calçada): tem menos aderência, trave mais cedo e com suavidade.")
+		# entra numa zona 30
+		var lim: float = float(edge_limit.get(e, 50.0))
+		if prev_lim > 0.0 and lim < prev_lim - 5.0:
+			_add_trap(pa, "Atenção: o limite baixa para %d km/h. Os examinadores reparam muito nas mudanças de limite." % int(lim))
+		prev_lim = lim
+		# entrada numa via rapida
+		if hw in ["trunk_link", "motorway_link"]:
+			var nxt := str(edge_hw.get(Vector2i(b, int(path[mini(j + 2, path.size() - 1)])), ""))
+			if nxt in ["trunk", "motorway"]:
+				_add_trap(pb, "Entrada em via rápida: use a via de aceleração para ganhar velocidade, olhe pelo espelho e ceda a quem já lá circula.")
+		# STOP e cedencia perto do cruzamento seguinte
+		for sp in stops:
+			var spos := Vector2(float(sp["pos"][0]), float(sp["pos"][1]))
+			if spos.distance_to(pb) < 18.0:
+				if str(sp.get("kind", "")) == "stop":
+					_add_trap(pb, "STOP: pare completamente (rodas paradas) antes da linha, mesmo sem ninguém a vir. Não parar é reprovação.")
+				else:
+					_add_trap(pb, "Sinal de cedência: abrande e ceda a passagem a quem vem na outra via.")
+				break
+		# cruzamento sem semaforos nem sinais, numa rua calma: prioridade a direita
+		if adj[b].size() >= 3 and not edge_round.get(e, false) and hw in ["residential", "living_street", "unclassified", "service"]:
+			var ruled := false
+			for sg in signals:
+				if Vector2(float(sg[0]), float(sg[1])).distance_to(pb) < 25.0:
+					ruled = true
+					break
+			if not ruled:
+				for sp2 in stops:
+					if Vector2(float(sp2["pos"][0]), float(sp2["pos"][1])).distance_to(pb) < 25.0:
+						ruled = true
+						break
+			if not ruled:
+				_add_trap(pb, "Cruzamento sem sinais: quem vem da sua DIREITA tem prioridade. Muita gente chumba aqui.")
+	# armadilhas escritas a mao (ficheiro res://armadilhas.json, se existir):
+	# [{"pos": [x, z], "texto": "..."}]
+	if FileAccess.file_exists("res://armadilhas.json"):
+		var extra = JSON.parse_string(FileAccess.get_file_as_string("res://armadilhas.json"))
+		if extra is Array:
+			for t in extra:
+				if t is Dictionary and t.has("pos"):
+					var tp := Vector2(float(t["pos"][0]), float(t["pos"][1]))
+					if _dist_to_route(tp) < 30.0:
+						_add_trap(tp, str(t.get("texto", "")))
+	print("Zonas armadilha neste percurso: ", traps.size())
+
+
+func _add_trap(pos: Vector2, text: String) -> void:
+	# no maximo uma dica a cada 120 m (para nao encher o ecra) e nunca a mesma dica seguida
+	for t in traps:
+		var tp: Vector2 = t["pos"]
+		if tp.distance_to(pos) < 120.0:
+			return
+	if not traps.is_empty() and str(traps[traps.size() - 1]["text"]) == text:
+		var last: Vector2 = traps[traps.size() - 1]["pos"]
+		if last.distance_to(pos) < 400.0:
+			return
+	traps.append({"pos": pos, "text": text, "said": false})
 
 
 ## Altura do terreno (colinas) num ponto; 0 se o mapa for plano.
@@ -703,6 +807,15 @@ func _process(delta: float) -> void:
 			return
 	else:
 		off_route_time = 0.0
+
+	# dicas das zonas armadilha (uns 80 m antes)
+	for t in traps:
+		if not bool(t["said"]) and p.distance_to(t["pos"]) < 80.0:
+			t["said"] = true
+			car.call("warn", "DICA DE LISBOA: " + str(t["text"]), 0)
+			car.set("warn_time", 9.0)
+			_say(str(t["text"]))
+			break
 
 	var st: Dictionary = steps[step_i]
 	var pos: Vector2 = st["pos"]

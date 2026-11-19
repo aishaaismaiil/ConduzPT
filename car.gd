@@ -599,6 +599,7 @@ func _build_hud() -> void:
 	warn_label = _label(26, hud)
 	warn_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
 	warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	warn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # dicas compridas partem-se em linhas
 
 	check_label = _label(20, hud)
 	check_label.position = Vector2(24.0, 170.0)
@@ -1226,8 +1227,8 @@ func _process(delta: float) -> void:
 
 	warn_time = maxf(0.0, warn_time - delta)
 	warn_label.visible = warn_time > 0.0
-	warn_label.size = Vector2(vp.x, 80.0)
-	warn_label.position = Vector2(0.0, 150.0)
+	warn_label.size = Vector2(vp.x * 0.8, 0.0)
+	warn_label.position = Vector2(vp.x * 0.1, 150.0)
 
 	var ready_to_go := belt and engine_on and gear != 0 and not handbrake
 	if absf(speed) < 0.5 and not ready_to_go:

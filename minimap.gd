@@ -136,6 +136,13 @@ func _draw() -> void:
 	draw_circle(dp, 7.0, Color(0.85, 0.15, 0.15))
 	draw_circle(dp, 3.0, Color(1, 1, 1))
 
+	# zonas armadilha (laranja; cinzento depois de passares)
+	for t in guide.get("traps"):
+		var tc2: Color = Color(0.6, 0.6, 0.6) if bool(t["said"]) else Color(1.0, 0.55, 0.0)
+		var tsp := _to_screen(t["pos"], cp, c, f, r, k)
+		draw_circle(tsp, 6.0, Color(1, 1, 1))
+		draw_circle(tsp, 4.5, tc2)
+
 	# carros do transito
 	if guide.traffic != null:
 		for tc in guide.traffic.cars:
