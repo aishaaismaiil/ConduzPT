@@ -152,15 +152,64 @@ void fragment() {
 """
 
 # Calcada portuguesa: pedrinhas brancas com ondas pretas (como no Rossio).
+const GRASS_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform bool has_tex = false;
+uniform vec3 tint = vec3(1.0);
+uniform float scale = 0.25;
+varying vec3 wpos;
+varying vec3 wn;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec2 uv = wpos.xz * scale;
+	// manchas grandes (relva mais seca / mais verde) para nao se ver a repeticao
+	float big = vnoise(wpos.xz * 0.02) * 0.6 + vnoise(wpos.xz * 0.07) * 0.4;
+	vec3 c = vec3(0.30, 0.42, 0.22);
+	vec3 n = wn;
+	if (has_tex) {
+		c = texture(tex_albedo, uv).rgb;
+		c = mix(c, texture(tex_albedo, uv * 0.37 + 0.5).rgb, 0.4);
+		vec3 tn = texture(tex_normal, uv).rgb * 2.0 - 1.0;
+		n = normalize(wn + vec3(tn.x, 0.0, -tn.y) * 0.8);
+	}
+	c *= mix(vec3(1.05, 0.95, 0.75), vec3(0.85, 1.05, 0.85), big);
+	ALBEDO = c * tint;
+	if (n.y < 0.0) { n = -n; }   // o chao e sempre visto de cima
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ROUGHNESS = 0.95;
+}
+"""
+
+
 const CALCADA_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_rough : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform bool has_tex = false;
 void fragment() {
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	float close = 1.0 - smoothstep(8.0, 30.0, dist);
+	if (has_tex) {
+		// pedras com relevo (umas mais altas do que outras), visto de perto
+		vec3 tn = texture(tex_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0;
+		vec3 wnn = normalize(vec3(tn.x * close, 1.0, -tn.y * close));
+		NORMAL = normalize((VIEW_MATRIX * vec4(wnn, 0.0)).xyz);
+	}
 	vec2 p = wpos.xz * 9.0;
 	vec2 cell = floor(p);
 	vec2 f = fract(p);
@@ -174,7 +223,7 @@ void fragment() {
 	vec3 c = mix(white, black, dark);
 	c = mix(c, vec3(0.48, 0.46, 0.42), mortar * 0.6);
 	ALBEDO = c;
-	ROUGHNESS = 0.9;
+	ROUGHNESS = has_tex ? clamp(texture(tex_rough, wpos.xz * 0.7).r * 1.1, 0.4, 1.0) : 0.9;
 }
 """
 
@@ -332,12 +381,13 @@ func _setup_layer_materials() -> void:
 	rails.metallic = 0.9
 	rails.roughness = 0.25
 	layer_mats["rails"] = rails
-	var park := _make_material(Color(0.28, 0.42, 0.22))
-	park.roughness = 1.0
+	var park := _shader_mat(GRASS_SHADER)
 	layer_mats["park"] = park
 	layer_mats["buildings"] = _make_building_material()
-	var ground := _make_material(Color(0.45, 0.44, 0.41))
-	ground.roughness = 1.0
+	# chao fora das ruas: relva mais seca e acastanhada (terrenos de Lisboa), nada de cinzento vazio
+	var ground := _shader_mat(GRASS_SHADER)
+	ground.set_shader_parameter("tint", Vector3(0.95, 0.88, 0.70))
+	ground.set_shader_parameter("scale", 0.18)
 	layer_mats["ground"] = ground
 	# Texturas fotograficas (pasta res://texturas, do Poly Haven). Sem a pasta, usa os desenhos por codigo.
 	var asf := _tex("asfalto_cor.jpg")
@@ -360,6 +410,26 @@ func _setup_layer_materials() -> void:
 		m3.set_shader_parameter("tex_plaster", reb)
 		m3.set_shader_parameter("tex_roof", tel)
 		m3.set_shader_parameter("has_tex", true)
+	var rv := _tex("relva_cor.jpg")
+	if rv != null:
+		for lname in ["park", "ground"]:
+			var gm: ShaderMaterial = layer_mats[lname]
+			gm.set_shader_parameter("tex_albedo", rv)
+			gm.set_shader_parameter("tex_normal", _tex("relva_normal.jpg"))
+			gm.set_shader_parameter("has_tex", true)
+	var cn := _tex("calcada_normal.jpg")
+	if cn != null:
+		var cm: ShaderMaterial = layer_mats["calcada"]
+		cm.set_shader_parameter("tex_normal", cn)
+		cm.set_shader_parameter("tex_rough", _tex("calcada_rugosidade.jpg"))
+		cm.set_shader_parameter("has_tex", true)
+	var rn := _tex("reboco_normal.jpg")
+	if rn != null:
+		var bm: ShaderMaterial = layer_mats["buildings"]
+		bm.set_shader_parameter("tex_wall_nrm", rn)
+		bm.set_shader_parameter("tex_roof_nrm", _tex("telhas_normal.jpg"))
+		bm.set_shader_parameter("tex_concrete", _tex("betao_cor.jpg"))
+		bm.set_shader_parameter("has_relief", true)
 	var f1 := _tex("fachada_moderna_1.jpg")
 	if f1 != null:
 		var m4: ShaderMaterial = layer_mats["buildings"]
@@ -948,6 +1018,36 @@ func _place_objects(data: Dictionary) -> void:
 		elif k % 3 == 0 and cat in ["cafe", "restaurante", "bar", "loja", "pastelaria"]:
 			var tp := q0 + out * 1.3 + along * 1.6
 			obj.call("add", "trotinete", Transform3D(Basis(Vector3.UP, atan2(-along.x, -along.y) + 0.3), Vector3(tp.x, walk_y(Vector2(tp.x, tp.y)), tp.y)))
+	# bancos de jardim nos passeios das ruas mais calmas, a cada ~70 m, virados para a rua
+	if bool(obj.call("has", "banco")):
+		var pbx := _building_boxes(data["buildings"])
+		var n_b := 0
+		for road in data["roads"]:
+			if not (str(road.get("highway", "")) in ["residential", "tertiary", "secondary", "pedestrian", "living_street", "unclassified"]):
+				continue
+			var rpts: Array = road["points"]
+			var rhalf: float = float(road["width"]) / 2.0
+			var acc := 35.0
+			var sd_b := 1.0
+			for i in range(rpts.size() - 1):
+				var ra := Vector2(rpts[i][0], rpts[i][1])
+				var rb := Vector2(rpts[i + 1][0], rpts[i + 1][1])
+				var sl := ra.distance_to(rb)
+				if sl < 0.5:
+					continue
+				var ru := (rb - ra) / sl
+				var rn := Vector2(-ru.y, ru.x)
+				var s0 := acc
+				while s0 < sl:
+					var bp := ra + ru * s0 + rn * sd_b * (rhalf + 1.75)
+					if not on_asphalt(bp, 0.4) and not _inside_building(bp, pbx[0], pbx[1]):
+						var yaw_b := atan2(-ru.x, -ru.y)
+						obj.call("add", "banco", Transform3D(Basis(Vector3.UP, yaw_b), Vector3(bp.x, walk_y(bp), bp.y)))
+						n_b += 1
+					sd_b = -sd_b
+					s0 += 70.0
+				acc = s0 - sl
+		print("Bancos de jardim: ", n_b)
 	# semaforos de peoes nas passadeiras que ficam junto a semaforos
 	var signals: Array = data.get("signals", [])
 	for cs in crossing_spots:
@@ -1330,6 +1430,10 @@ uniform sampler2D fac2 : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fac3 : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D fac4 : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool has_modern = false;
+uniform sampler2D tex_wall_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_roof_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_concrete : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool has_relief = false;
 varying vec3 wpos;
 varying vec3 wnorm;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -1447,6 +1551,22 @@ void fragment() {
 	}
 	c = mix(c, tile, roof);
 	ALBEDO = c;
+	// relevo: reboco irregular nas paredes (menos no vidro) e telhas nos telhados
+	if (has_relief) {
+		float near_f = 1.0 - smoothstep(25.0, 80.0, dist);
+		vec3 tng = vec3(-wnorm.z, 0.0, wnorm.x);
+		vec3 wn2 = wnorm;
+		if (wall > 0.5) {
+			vec3 tn = texture(tex_wall_nrm, vec2(along, ry) / 2.0).rgb * 2.0 - 1.0;
+			float k = near_f * (1.0 - win) * 0.9;
+			wn2 = normalize(wnorm + (tng * tn.x + vec3(0.0, 1.0, 0.0) * tn.y) * k);
+		} else if (modern < 0.5) {
+			vec3 tn = texture(tex_roof_nrm, wpos.xz / 2.5).rgb * 2.0 - 1.0;
+			wn2 = normalize(wnorm + vec3(tn.x, 0.0, -tn.y) * near_f);
+		}
+		if (!FRONT_FACING) { wn2 = -wn2; }   // paredes desenhadas "do avesso"
+		NORMAL = normalize((VIEW_MATRIX * vec4(wn2, 0.0)).xyz);
+	}
 	float glassy = (ground > 0.5) ? shop * wall : win * wall * step(h, 0.85);
 	ROUGHNESS = mix(0.88, 0.08, glassy);
 	METALLIC = 0.4 * glassy;

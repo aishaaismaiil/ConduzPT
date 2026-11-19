@@ -22,13 +22,14 @@ const KINDS: Dictionary = {
 	"semaforo_peoes": [["pedestrian_traffic_light", "semaforo_peoes", "pedestrian"], 3.0, true],
 	"tampa": [["manhole", "tampa", "esgoto"], 0.7, false],
 	"chafariz": [["chafariz", "fountain"], 6.0, false],
+	"banco": [["bench", "banco"], 1.8, false],
 }
 
 # Maximo de triangulos por tipo: estes objetos aparecem centenas/milhares de vezes na cidade,
 # por isso um modelo muito detalhado deixava o jogo parado (a placa grafica nao aguenta).
 const MAX_TRIS: Dictionary = {
 	"candeeiro": 3000, "lixo": 5000, "correio": 4000, "trotinete": 6000, "mota": 15000,
-	"semaforo_peoes": 4000, "tampa": 800, "chafariz": 60000,
+	"semaforo_peoes": 4000, "tampa": 800, "chafariz": 60000, "banco": 6000,
 }
 
 var meshes: Dictionary = {}       # tipo -> ArrayMesh
@@ -37,18 +38,23 @@ var lamp_pole_x: float = 0.0      # onde fica o poste do candeeiro (o braco fica
 
 
 func load_models() -> void:
-	var dir := DirAccess.open("res://objetos")
-	if dir == null:
+	# os teus modelos (pasta objetos) e os modelos gratis CC0 que vem com o jogo (pasta modelos_extra,
+	# do Poly Haven). Se houver o mesmo tipo nas duas, ganha o teu.
+	var files: Array = []
+	for base in ["res://objetos", "res://modelos_extra"]:
+		var dir := DirAccess.open(base)
+		if dir == null:
+			continue
+		for f in dir.get_files():
+			files.append(base + "/" + f)
+		for sub in dir.get_directories():
+			var d2 := DirAccess.open(base + "/" + sub)
+			if d2 != null:
+				for f2 in d2.get_files():
+					files.append(base + "/" + sub + "/" + f2)
+	if files.is_empty():
 		print("Objetos: 0 (cria a pasta 'objetos' e poe la modelos .glb)")
 		return
-	var files: Array = []
-	for f in dir.get_files():
-		files.append("res://objetos/" + f)
-	for sub in dir.get_directories():
-		var d2 := DirAccess.open("res://objetos/" + sub)
-		if d2 != null:
-			for f2 in d2.get_files():
-				files.append("res://objetos/" + sub + "/" + f2)
 	var found: Array = []
 	for path in files:
 		var low := str(path).to_lower()

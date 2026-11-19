@@ -10,3 +10,5 @@
 - **Relevo do terreno (reserva):** dados SRTM (NASA), via Terrain Tiles da Amazon (dados abertos).
 - **Texturas e céu:** Poly Haven (https://polyhaven.com), licença CC0.
 - **Carros e pessoas (se adicionados):** ver os ficheiros LEIA-ME nas pastas `carros` e `pessoas`.
+
+- Texturas de relva, calcada, reboco, telhas e betao, e o banco de jardim (painted_wooden_bench): Poly Haven, CC0.

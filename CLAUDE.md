@@ -183,6 +183,13 @@ Godot e escolhe "substituir". Por isso:
   destination do OSM) as ruas (Chelas: 191); street_signs `_direction_signs` -> painel azul com os
   destinos reais no inicio de cada ramal.
 
+- Ronda 14: Poly Haven CC0 (eu descarrego, ela nao precisa): texturas/relva_*, calcada_normal/
+  rugosidade, reboco_normal, telhas_normal, betao_* -> GRASS_SHADER (parques e chao, normal em xz),
+  calcada com relevo, predios com relevo de reboco/telhas (NORMAL a partir de wnorm, com FRONT_FACING).
+  Pasta NOVA `modelos_extra/` (no repositorio, so coisas minhas): banco_jardim (gltf 630 tri);
+  objetos.gd le objetos/ e modelos_extra/ (tipo "banco"); bancos a cada 70 m nas ruas calmas.
+  Entrega por zip no scratchpad via SendUserFile (pastas texturas e modelos_extra + .gd).
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

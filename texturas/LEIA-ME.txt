@@ -14,3 +14,10 @@ fachada_moderna_1.jpg -> Facade018A
 fachada_moderna_2.jpg -> Facade019A
 fachada_moderna_3.jpg -> Facade020A
 fachada_moderna_4.jpg -> Facade006
+
+Mais texturas do Poly Haven (https://polyhaven.com, licenca CC0), 1K:
+relva_cor.jpg + relva_normal.jpg  -> leafy_grass (parques e chao)
+calcada_normal.jpg + calcada_rugosidade.jpg -> cobblestone_pavement (relevo das pedras da calcada)
+reboco_normal.jpg -> worn_plaster_wall (relevo do reboco das paredes)
+telhas_normal.jpg -> clay_roof_tiles_02 (relevo das telhas)
+betao_cor.jpg + betao_normal.jpg -> concrete_wall_008
