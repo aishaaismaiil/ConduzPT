@@ -442,6 +442,7 @@ func _load_own_model() -> void:
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
+		mi.position.y = -0.05   # as rodas ligeiramente "pousadas" no asfalto (o pneu achata)
 		body.add_child(mi)
 		own_model = mi
 		print("O teu carro: res://carros/", f)
