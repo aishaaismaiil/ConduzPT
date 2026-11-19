@@ -25,9 +25,9 @@ const IDLE_RPM: float = 850.0
 const REDLINE: float = 6200.0
 const STALL_RPM: float = 450.0
 ## Velocidade (m/s) a 1000 rpm em cada mudanca. Indice 0 = marcha-atras, 1..5.
-const GEAR_SPEED: Array = [1.9, 2.0, 3.6, 5.4, 7.2, 9.0]
+const GEAR_SPEED: Array = [1.7, 1.7, 3.2, 4.9, 6.6, 8.4]   # 1.a: ate ~38 km/h, como num carro real
 ## Aceleracao maxima (m/s2) em cada mudanca, no pico do binario.
-const GEAR_ACCEL: Array = [2.4, 2.9, 2.0, 1.4, 1.0, 0.75]
+const GEAR_ACCEL: Array = [2.0, 2.4, 1.8, 1.3, 0.95, 0.7]
 ## Aderencia lateral maxima dos pneus (m/s2). Acima disto o carro "foge" de frente.
 const GRIP: float = 7.2
 

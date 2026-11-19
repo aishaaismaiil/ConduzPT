@@ -21,7 +21,7 @@ func setup(g: Node) -> void:
 	for i in range(car_count):
 		var body := _make_body(i)
 		add_child(body)
-		var cruise := rng.randf_range(8.0, 13.0)
+		var cruise := rng.randf_range(7.0, 12.5)
 		var c := {
 			"body": body, "a": 0, "b": 0, "t": 0.0,
 			"speed": cruise, "cruise": cruise, "stuck": 0.0,
@@ -62,12 +62,12 @@ func _load_car_models() -> void:
 		print("Carros reais: a preparar ", low.get_file(), " ...")
 		await get_tree().process_frame   # um modelo de cada vez, sem congelar o jogo
 		var is_bus := low.contains("bus") or low.contains("autocarro")
-		var mesh: ArrayMesh = CarMesh.flatten_cached(str(path), 11.0 if is_bus else 4.3, false, low.contains("inverter"), 150000, 0.0 if is_bus else 0.62)
+		var mesh: ArrayMesh = CarMesh.flatten_cached(str(path), 11.0 if is_bus else 4.3, false, low.contains("inverter"), 150000, 0.0 if is_bus else 0.55)
 		if mesh == null:
 			print("Carros reais: '", low.get_file(), "' ignorado (pesado demais ou varios carros no mesmo ficheiro).")
 			continue
 		var box := mesh.get_aabb()
-		if box.size.x > box.size.z * 0.62:
+		if not is_bus and box.size.x > box.size.z * 0.55:
 			print("Carros reais: '", low.get_file(), "' parece ter varios carros juntos. Ignorado.")
 			continue
 		var tris := int(mesh.get_faces().size() / 3.0)
@@ -81,10 +81,22 @@ func _load_car_models() -> void:
 		return
 	# troca os carros feitos por codigo pelos modelos reais
 	var share := 1.0 if car_models.size() >= 3 else 0.8
+	var n_bus := 0
 	for c in cars:
 		if rng.randf() < share:
 			var k := rng.randi_range(0, car_models.size() - 1)
+			# no maximo 2 autocarros no transito (o resto sao carros)
+			var tries := 0
+			while _is_bus(str(model_names[k])) and (n_bus >= 2 or rng.randf() < 0.7) and tries < 10:
+				k = rng.randi_range(0, car_models.size() - 1)
+				tries += 1
+			if _is_bus(str(model_names[k])):
+				n_bus += 1
 			_use_model(c["body"], car_models[k], str(model_names[k]))
+
+
+func _is_bus(nm: String) -> bool:
+	return nm.contains("bus") or nm.contains("autocarro")
 
 
 ## Troca o carro desenhado por codigo pelo modelo real (ja com o tamanho certo).
@@ -252,8 +264,11 @@ func _physics_process(delta: float) -> void:
 		var dir: Vector2 = c["dir"]
 		var side := Vector2(-dir.y, dir.x)
 
-		# Travagem: ha alguem a frente, na mesma faixa?
-		var target := float(c["cruise"])
+		# Velocidade: a de cada condutor, mas nunca acima do limite da rua (como na vida real)
+		var lim_kmh: float = float(guide.edge_limit.get(Vector2i(int(c["a"]), int(c["b"])), 50.0))
+		var target := minf(float(c["cruise"]), maxf(lim_kmh, 20.0) / 3.6 * 0.92)
+		# Travagem: ha alguem a frente, na mesma faixa? (olha mais longe quanto mais depressa vai)
+		var look := 10.0 + float(c["speed"]) * 1.6
 		var others: Array = [pp]
 		others.append_array(tram_pos)
 		for j in range(cars.size()):
@@ -263,8 +278,9 @@ func _physics_process(delta: float) -> void:
 		for q in others:
 			var dlt: Vector2 = q - pos
 			var ahead := dlt.dot(dir)
-			if ahead > 0.0 and ahead < 16.0 and absf(dlt.dot(side)) < 2.8:
-				target = 0.0 if ahead < 8.0 else minf(target, 4.0)
+			if ahead > 0.0 and ahead < look and absf(dlt.dot(side)) < 2.6:
+				# trava de forma a ficar parado ~6 m atras (distancia de seguranca)
+				target = minf(target, sqrt(2.0 * 3.5 * maxf(ahead - 6.5, 0.0)))
 		# Semaforos e STOP: travar ate a linha de paragem.
 		var waiting := false
 		if guide.lights != null:
@@ -284,7 +300,9 @@ func _physics_process(delta: float) -> void:
 					c["stopped_at"] = stopped_key
 					c["stuck"] = 0.0
 		var sp := float(c["speed"])
-		sp = move_toward(sp, target, (14.0 if target < sp else 5.0) * delta)
+		# acelera ~2 m/s2 (carro normal); trava ate 4 m/s2, ou 8 m/s2 se for preciso parar de repente
+		var dec := 8.0 if target < sp - 4.0 else 4.0
+		sp = move_toward(sp, target, (dec if target < sp else 2.0) * delta)
 		c["speed"] = sp
 		if sp < 0.1 and not waiting:
 			c["stuck"] = float(c["stuck"]) + delta

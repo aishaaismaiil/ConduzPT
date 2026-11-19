@@ -375,19 +375,33 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 	if max_ratio > 0.0:
 		var lo := minf(box.size.x, box.size.z)
 		var hi := maxf(box.size.x, box.size.z)
-		if hi > 0.0 and lo > hi * max_ratio:
+		# um carro tem ~0,40 de largura por comprimento; varios lado a lado ficam "quadrados",
+		# varios em fila ficam compridos e finos demais
+		if hi > 0.0 and (lo > hi * max_ratio or lo < hi * 0.28):
 			print("Modelo com proporcoes de varios objetos juntos: ignorado.")
 			return null
 	var rot := 0.0
 	if not by_height and box.size.x > box.size.z:
 		rot = PI / 2.0
-	if flip:
-		rot += PI
 	var dim := box.size.y if by_height else maxf(box.size.x, box.size.z)
 	var k := size / maxf(dim, 0.0001)
 	var c := Vector3(box.get_center().x, box.position.y, box.get_center().z)
 	var r := Basis(Vector3.UP, rot)
 	var base := Transform3D(r * Basis.from_scale(Vector3(k, k, k)), r * (-(c * k)))
+	# Veiculos: no jogo a frente e -Z. Descobre onde esta a frente (o capo e mais baixo do que
+	# a traseira) e, se estiver ao contrario, vira 180 graus. Sem diferenca clara, segue a regra
+	# dos ficheiros .glb (frente para +Z), que e o que a maioria dos modelos do Sketchfab usa.
+	if not by_height:
+		var turn := _front_is_plus_z(parts, base)
+		if turn == 0 and rot == 0.0:
+			turn = 1
+		if turn == 1:
+			rot += PI
+	# "inverter" no nome do ficheiro: roda mais 180 graus (para quando a deteccao falha)
+	if flip:
+		rot += PI
+	r = Basis(Vector3.UP, rot)
+	base = Transform3D(r * Basis.from_scale(Vector3(k, k, k)), r * (-(c * k)))
 	var groups: Dictionary = {}   # "material_formato" -> [SurfaceTool, material]
 	for p in parts:
 		var mesh: Mesh = p[0]
@@ -423,6 +437,47 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 		if out.get_surface_count() > before and g2[1] != null:
 			out.surface_set_material(out.get_surface_count() - 1, g2[1])
 	return out
+
+
+## 1 = a frente do veiculo esta para +Z (tem de rodar), -1 = ja esta para -Z, 0 = nao se sabe.
+## Compara a altura maxima nas duas pontas (15% de cada lado): a frente (capo) e mais baixa.
+static func _front_is_plus_z(parts: Array, base: Transform3D) -> int:
+	var pts: Array[Vector3] = []
+	var total := 0
+	for p in parts:
+		var m: Mesh = p[0]
+		for si in range(m.get_surface_count()):
+			total += (m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var stride := maxi(1, int(float(total) / 30000.0))
+	var zmin := INF
+	var zmax := -INF
+	for p in parts:
+		var m: Mesh = p[0]
+		var xf: Transform3D = base * (p[1] as Transform3D)
+		for si in range(m.get_surface_count()):
+			var vs: PackedVector3Array = m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+			var i := 0
+			while i < vs.size():
+				var w := xf * vs[i]
+				pts.append(w)
+				zmin = minf(zmin, w.z)
+				zmax = maxf(zmax, w.z)
+				i += stride
+	if pts.size() < 50:
+		return 0
+	var span := zmax - zmin
+	var top_minus := 0.0
+	var top_plus := 0.0
+	for w in pts:
+		if w.z < zmin + span * 0.15:
+			top_minus = maxf(top_minus, w.y)
+		elif w.z > zmax - span * 0.15:
+			top_plus = maxf(top_plus, w.y)
+	if top_plus < top_minus * 0.9:
+		return 1
+	if top_minus < top_plus * 0.9:
+		return -1
+	return 0
 
 
 ## Ao mudar o tamanho do modelo, as normais e tangentes (que dizem como a luz bate na
@@ -461,7 +516,7 @@ static func _fix_normals(arrays: Array) -> void:
 static func flatten_cached(path: String, size: float, by_height: bool, flip: bool = false, max_tris: int = 0, max_ratio: float = 0.0) -> ArrayMesh:
 	DirAccess.make_dir_recursive_absolute("user://modelos_cache")
 	var stamp := str(FileAccess.get_modified_time(path))
-	var tag := path.get_file().get_basename().validate_filename() + "_" + str(snappedf(size, 0.1)) + "_" + stamp + "_v2"
+	var tag := path.get_file().get_basename().validate_filename() + "_" + str(snappedf(size, 0.1)) + "_" + stamp + "_v3"
 	var no_path := "user://modelos_cache/" + tag + ".nao"
 	if FileAccess.file_exists(no_path):
 		return null

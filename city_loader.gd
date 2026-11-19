@@ -13,6 +13,7 @@ extends Node3D
 const SIDEWALK := 0.15   # altura do passeio acima da estrada (lancil de 15 cm)
 var jgrid: Dictionary = {}   # cruzamentos numa grelha de 20 m (para walk_y)
 var t0: int = 0               # para escrever na Saida quanto tempo demora cada passo
+var road_grid: Dictionary = {}   # grelha de 20 m -> [a, b, meia-largura] de cada troco de rua
 @export var show_ground: bool = true
 ## true = conduzes um carro (W A S D ou setas); false = camara livre
 @export var drive_mode: bool = true
@@ -250,6 +251,7 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 		add_child(signs)
 		signs.set("ter", ter)
 		signs.set("crossings", crossing_spots)
+		signs.set("loader", self)
 		signs.call("build", data["roads"], road_height)
 	_add_light_and_environment()
 	_tick("sinais e ceu")
@@ -442,10 +444,10 @@ func _add_ground(bounds: Dictionary) -> void:
 						var za: float = ter.z0 + float(j) * cs
 						var k: int = (j * sk) * ter.nx + i * sk
 						var k2: int = k + sk * ter.nx
-						var p1 := Vector3(xa, ter.hs[k] - 0.05, za)
-						var p2 := Vector3(xa + cs, ter.hs[k + sk] - 0.05, za)
-						var p3 := Vector3(xa + cs, ter.hs[k2 + sk] - 0.05, za + cs)
-						var p4 := Vector3(xa, ter.hs[k2] - 0.05, za + cs)
+						var p1 := Vector3(xa, ter.hs[k] - 0.35, za)
+						var p2 := Vector3(xa + cs, ter.hs[k + sk] - 0.35, za)
+						var p3 := Vector3(xa + cs, ter.hs[k2 + sk] - 0.35, za + cs)
+						var p4 := Vector3(xa, ter.hs[k2] - 0.35, za + cs)
 						_quad(st, p1, p2, p3, p4)
 	var margin := 400.0
 	var min_x: float = float(bounds["min_x"])
@@ -489,6 +491,20 @@ func _wall(st: SurfaceTool, a: Vector2, b: Vector2, y0: float, y1: float) -> voi
 		var ha: float = ter.h(pa.x, pa.y)
 		var hb: float = ter.h(pb.x, pb.y)
 		_quad(st, Vector3(pa.x, ha + y0, pa.y), Vector3(pb.x, hb + y0, pb.y), Vector3(pb.x, hb + y1, pb.y), Vector3(pa.x, ha + y1, pa.y))
+
+
+## true se o ponto p cai em cima do asfalto de alguma rua (com "margin" metros de folga).
+## Serve para nao pôr passeios, sinais, candeeiros ou carros estacionados em cima de outra rua
+## (acontecia muito nas avenidas com as duas faixas separadas).
+func on_asphalt(p: Vector2, margin: float = 0.2) -> bool:
+	var gc := Vector2i(floori(p.x / 20.0), floori(p.y / 20.0))
+	for gx in range(gc.x - 1, gc.x + 2):
+		for gz in range(gc.y - 1, gc.y + 2):
+			for sg in road_grid.get(Vector2i(gx, gz), []):
+				var q := Geometry2D.get_closest_point_to_segment(p, sg[0], sg[1])
+				if q.distance_to(p) < float(sg[2]) + margin:
+					return true
+	return false
 
 
 ## Altura de quem esta no passeio no ponto p: em cima do passeio (15 cm), ou rente a estrada
@@ -541,6 +557,25 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 				if jj >= 0 and jj < rp.size():
 					var nk := Vector2i(roundi(float(rp[jj][0]) * 10.0), roundi(float(rp[jj][1]) * 10.0))
 					nbrs[key][nk] = true
+	# grelha com TODOS os trocos de rua (para saber se um ponto cai em cima de asfalto)
+	road_grid.clear()
+	for road in roads:
+		var rp2: Array = road["points"]
+		var rh2: float = float(road["width"]) / 2.0
+		for j in range(rp2.size() - 1):
+			var qa := Vector2(float(rp2[j][0]), float(rp2[j][1]))
+			var qb := Vector2(float(rp2[j + 1][0]), float(rp2[j + 1][1]))
+			var n_s := int(qa.distance_to(qb) / 10.0) + 1
+			var seen: Dictionary = {}
+			for t in range(n_s + 1):
+				var q := qa.lerp(qb, float(t) / float(n_s))
+				var gk := Vector2i(floori(q.x / 20.0), floori(q.y / 20.0))
+				if seen.has(gk):
+					continue
+				seen[gk] = true
+				if not road_grid.has(gk):
+					road_grid[gk] = []
+				road_grid[gk].append([qa, qb, rh2])
 	var junctions: Dictionary = {}   # cruzamento -> raio da zona sem passeio
 	for key in nbrs.keys():
 		var nd: Dictionary = nbrs[key]
@@ -597,17 +632,26 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 			if seg_len - ta - tb > 0.6:
 				var sa := a + u * ta
 				var sb := b - u * tb
+				var run := sa.distance_to(sb)
+				var n_p := maxi(int(ceil(run / 6.0)), 1)
 				for sd in [-1.0, 1.0]:
 					var side: Vector2 = nrm * float(sd)
-					var o_walk: Vector2 = side * (half + 1.225)
-					_ribbon(_st("calcada", mid), sa + o_walk, sb + o_walk, nrm * 0.975, road_height + SIDEWALK)
-					var o_curb: Vector2 = side * (half + 0.125)
-					_ribbon(_st("curb", mid), sa + o_curb, sb + o_curb, nrm * 0.125, road_height + SIDEWALK + 0.001)
-					# faces verticais: a do lancil virada para a estrada, a de tras virada para fora
-					var w0: Vector2 = sa if sd > 0.0 else sb
-					var w1: Vector2 = sb if sd > 0.0 else sa
-					_wall(_st("curb", mid), w0 + side * half, w1 + side * half, road_height - 0.03, road_height + SIDEWALK)
-					_wall(_st("curb", mid), w1 + side * (half + 2.2), w0 + side * (half + 2.2), road_height - 0.08, road_height + SIDEWALK - 0.001)
+					for pi in range(n_p):
+						var pa := sa.lerp(sb, float(pi) / float(n_p))
+						var pb := sa.lerp(sb, float(pi + 1) / float(n_p))
+						# este bocado de passeio cairia em cima de outra rua? entao nao se faz
+						var pm := (pa + pb) / 2.0
+						if on_asphalt(pm + side * (half + 1.2), 0.1) or on_asphalt(pa + side * (half + 0.6), 0.1) or on_asphalt(pb + side * (half + 0.6), 0.1):
+							continue
+						var o_walk: Vector2 = side * (half + 1.225)
+						_ribbon(_st("calcada", mid), pa + o_walk, pb + o_walk, nrm * 0.975, road_height + SIDEWALK)
+						var o_curb: Vector2 = side * (half + 0.125)
+						_ribbon(_st("curb", mid), pa + o_curb, pb + o_curb, nrm * 0.125, road_height + SIDEWALK + 0.001)
+						# faces verticais: a do lancil virada para a estrada, a de tras virada para fora
+						var w0: Vector2 = pa if sd > 0.0 else pb
+						var w1: Vector2 = pb if sd > 0.0 else pa
+						_wall(_st("curb", mid), w0 + side * half, w1 + side * half, road_height - 0.03, road_height + SIDEWALK)
+						_wall(_st("curb", mid), w1 + side * (half + 2.2), w0 + side * (half + 2.2), road_height - 0.08, road_height + SIDEWALK - 0.001)
 			var last_gk := Vector2i(999999, 999999)
 			for k in range(int(seg_len / 10.0) + 2):
 				var gp := a + u * minf(float(k) * 10.0, seg_len)
@@ -972,6 +1016,9 @@ func _add_parked_cars(roads: Array) -> void:
 							obj.call("add", "lixo", Transform3D(Basis(Vector3.UP, atan2(-u.x, -u.y)), Vector3(bq.x, walk_y(Vector2(bq.x, bq.y)), bq.y)))
 					if r > 0.38:   # ha lugares vazios
 						var c := a + u * s + nrm * side * (half + 0.45)
+						if on_asphalt(c, 0.1) or on_asphalt(c + u * 2.0, 0.1) or on_asphalt(c - u * 2.0, 0.1):
+							s += 5.6
+							continue   # cairia em cima de outra rua
 						# na faixa da direita viram para a frente; do outro lado, ao contrario
 						var f := u if (side > 0.0 or oneway) else -u
 						var yaw := atan2(-f.x, -f.y)
@@ -1112,6 +1159,12 @@ func _add_buildings(buildings: Array) -> void:
 		Color(0.80, 0.53, 0.38),   # terracota
 		Color(0.76, 0.80, 0.66),   # verde claro
 		Color(0.90, 0.79, 0.55),   # ocre
+		Color(0.97, 0.95, 0.90),   # branco-cal
+		Color(0.62, 0.62, 0.60),   # cinzento (betao)
+		Color(0.78, 0.66, 0.52),   # areia
+		Color(0.70, 0.45, 0.40),   # tijolo
+		Color(0.85, 0.80, 0.70),   # bege
+		Color(0.55, 0.65, 0.72),   # azul acinzentado
 	]
 	var idx := 0
 	for b in buildings:
@@ -1141,7 +1194,10 @@ func _add_buildings(buildings: Array) -> void:
 				hsum += hv
 			base = hmin - 1.0
 			h += hsum / float(n)
-		var wall_color: Color = palette[(idx * 7 + int(absf(poly[0].x))) % palette.size()]
+		var wall_color: Color = palette[int(absf(sin(centroid.x * 0.731 + centroid.y * 1.913) * 9973.0)) % palette.size()]
+		# um pouco mais claro ou escuro (nenhum predio igual ao do lado)
+		var tint := 0.88 + 0.24 * absf(sin(centroid.x * 2.17 + centroid.y * 0.53))
+		wall_color = Color(minf(wall_color.r * tint, 1.0), minf(wall_color.g * tint, 1.0), minf(wall_color.b * tint, 1.0))
 		var real_col: String = str(b.get("color", ""))
 		if real_col.begins_with("#"):
 			wall_color = Color.html(real_col)
@@ -1253,8 +1309,12 @@ void fragment() {
 	float closeby = 1.0 - smoothstep(20.0, 70.0, dist);
 	float wall = step(abs(wnorm.y), 0.5);
 	float along = dot(wpos.xz, vec2(-wnorm.z, wnorm.x));
-	float bay = 3.0;
-	float floor_h = 3.4;
+	// cada predio tem as suas medidas (largura das janelas, altura dos andares): nada de predios iguais
+	float hb = hash(base.rg * 7.31 + vec2(base.b * 3.7, base.r * 1.3));
+	float bay = mix(2.5, 3.9, hb);
+	float floor_h = mix(2.9, 3.9, fract(hb * 7.13));
+	float wx0 = mix(0.22, 0.36, fract(hb * 13.7));
+	float wy1 = mix(0.74, 0.88, fract(hb * 5.31));
 	vec2 cell = vec2(floor(along / bay), floor(ry / floor_h));
 	float fx = fract(along / bay);
 	float fy = fract(ry / floor_h);
@@ -1283,8 +1343,8 @@ void fragment() {
 	c *= 0.75 + 0.25 * smoothstep(0.0, 2.5, ry);
 
 	// Janelas altas (pombalinas) com moldura de pedra e sombra no topo
-	float win = step(0.32, fx) * step(fx, 0.68) * step(0.16, fy) * step(fy, 0.84);
-	float frame = step(0.27, fx) * step(fx, 0.73) * step(0.11, fy) * step(fy, 0.89) - win;
+	float win = step(wx0, fx) * step(fx, 1.0 - wx0) * step(0.16, fy) * step(fy, wy1);
+	float frame = step(wx0 - 0.05, fx) * step(fx, 1.05 - wx0) * step(0.11, fy) * step(fy, wy1 + 0.05) - win;
 	float cornice = step(0.955, fy);
 	float shop = step(0.12, fx) * step(fx, 0.88) * step(fy, 0.78);
 	float signb = step(0.12, fx) * step(fx, 0.88) * step(0.80, fy) * step(fy, 0.93);
@@ -1589,7 +1649,9 @@ func _add_lamps(roads: Array, buildings: Array) -> void:
 			var s := carry
 			while s < seg:
 				var spot := a + u * s + nrm * side * (half + 0.9)
-				if not _inside_building(spot, pb[0], pb[1]) and obj != null and bool(obj.call("has", "candeeiro")):
+				if on_asphalt(spot, 0.3):
+					pass   # cairia em cima de outra rua
+				elif not _inside_building(spot, pb[0], pb[1]) and obj != null and bool(obj.call("has", "candeeiro")):
 					# candeeiro real: braco virado para a estrada
 					obj.call("add_lamp", Vector3(spot.x, walk_y(Vector2(spot.x, spot.y)), spot.y), -nrm * side)
 					pole_t.append(Transform3D())

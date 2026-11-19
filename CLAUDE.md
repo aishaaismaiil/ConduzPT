@@ -159,6 +159,20 @@ Godot e escolhe "substituir". Por isso:
   Pendente: autoestradas (2.a Circular/A1) com placas azuis (`destination` do OSM); pessoas em T
   (pedir a pasta `pessoas` num zip no Drive); Bench em .glb.
 
+- Ronda 12 (o jogo ficava preso a carregar): o disco do Mac dela estava 100% cheio (limpamos caches e
+  instaladores; manter >= 5 GB livres). `car_mesh.flatten_cached` (lembra modelos recusados em
+  user://modelos_cache/*.nao), recusa por triangulos (`max_tris`) e proporcoes (`max_ratio` 0.55 e
+  < 0.28: ficheiros com varios carros, ex. team_fortress 6 carros, chevrolet 2 carros) ANTES de juntar;
+  deteta a frente dos veiculos (`_front_is_plus_z`: o capo e mais baixo; sem certeza, regra glTF +Z)
+  -> acabou o "transito de marcha atras". traffic.gd: comeca com carros por codigo e troca pelos reais
+  com o jogo a correr (await), max 2 autocarros, velocidade <= limite da rua, travagens suaves.
+  objetos.gd MAX_TRIS por tipo; objetos sem sombra e ate 220 m. `on_asphalt(p)` (road_grid): passeios,
+  sinais, candeeiros e carros estacionados nao vao para cima de outras ruas. Mapa a cores (minimap.gd):
+  J = mapa grande com nomes, L = linha amarela na estrada (desligada por defeito). Nome da rua no HUD.
+  Predios: medidas de janelas/andares por predio + mais cores. 1.a mudanca ate ~38 km/h.
+  Pessoas: escolhe a animacao mais comprida e escreve-a na Saida (ainda por confirmar).
+  Ela pode receber ficheiros soltos por SendUserFile (o repositorio privado da 404 no browser dela).
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

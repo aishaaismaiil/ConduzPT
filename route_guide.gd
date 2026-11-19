@@ -2,7 +2,7 @@ extends CanvasLayer
 ## Instrutor do ConduzPT (prototipo): escolhe um destino, calcula o percurso
 ## pelas ruas reais, da instrucoes no ecra (e por voz, se houver voz
 ## portuguesa no sistema), conta pontos e recalcula se te perderes.
-## Teclas: P = novo percurso, T = repor o carro no percurso.
+## Teclas: P = novo percurso, T = repor o carro no percurso, J = mapa grande, L = linha amarela na estrada.
 ## Verifica tambem o pisca antes de cada curva e soma as infracoes do carro.
 
 var car: Node3D
@@ -51,6 +51,10 @@ var said_near: bool = false
 var arrived_timer: float = 0.0
 var r_was_down: bool = false
 var t_was_down: bool = false
+var j_was_down: bool = false
+var l_was_down: bool = false
+var cur_street: String = ""        # nome da rua onde estas (aparece no ecra)
+var show_route_line: bool = false   # tecla L: linha do percurso na estrada (por defeito so no mapa)
 var voice: String = ""
 
 var route_ids: PackedInt64Array = PackedInt64Array()
@@ -225,7 +229,7 @@ func _build_hud() -> void:
 	_style_label(score_label, 28)
 	add_child(score_label)
 	help_label = Label.new()
-	help_label.text = "H: ver todas as teclas    P: novo percurso    T: repor o carro    F: gráficos    Enter: buzina"
+	help_label.text = "H: teclas    J: mapa grande    L: linha do percurso    P: novo percurso    T: repor o carro    F: gráficos"
 	_style_label(help_label, 16)
 	add_child(help_label)
 	minimap = Control.new()
@@ -535,6 +539,7 @@ func _draw_route(path: PackedInt64Array) -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	route_mesh.material_override = m
+	route_mesh.visible = show_route_line
 	world.add_child(route_mesh)
 
 
@@ -551,6 +556,7 @@ func _make_marker(pos: Vector2) -> void:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	marker.material_override = m
+	marker.visible = show_route_line
 	world.add_child(marker)
 
 
@@ -595,6 +601,9 @@ func _check_road_rules(delta: float, cp: Vector2, kmh: float) -> void:
 		if e.x != -1:
 			cur_limit = float(edge_limit.get(e, 50.0))
 			cur_surface = str(edge_surface.get(e, "asphalt"))
+			var nm_now := str(edge_name.get(e, edge_name.get(Vector2i(e.y, e.x), "")))
+			if nm_now != "":
+				cur_street = nm_now
 			# Sentido proibido: a rua so tem o sentido b -> a e vais de a para b?
 			var yaw: float = car.rotation.y
 			var fwd := Vector2(-sin(yaw), -cos(yaw)) * signf(float(car.get("speed")))
@@ -637,14 +646,31 @@ func _process(delta: float) -> void:
 	_check_road_rules(delta, cp, kmh)
 	var limit := cur_limit
 	var over := kmh > limit + 3.0
-	speed_label.text = "%d km/h  (limite %d)" % [int(kmh), int(limit)]
+	speed_label.text = "%d km/h  (limite %d)%s" % [int(kmh), int(limit), ("    |  " + cur_street) if cur_street != "" else ""]
 	speed_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3) if over else Color(1.0, 1.0, 1.0))
 	speed_label.position = Vector2(24.0, vp.y - 84.0)
 	help_label.position = Vector2(24.0, vp.y - 34.0)
 	score_label.text = "Pontos: %d    Multas: %d €" % [score, int(car.get("fines_eur"))]
 	score_label.position = Vector2(vp.x / 2.0 - 150.0, 14.0)
-	minimap.position = Vector2(vp.x - 234.0, 18.0)
+	if bool(minimap.get("big")):
+		minimap.size = Vector2(vp.x * 0.8, vp.y * 0.8)
+		minimap.position = vp * 0.1
+	else:
+		minimap.size = Vector2(230.0, 230.0)
+		minimap.position = Vector2(vp.x - 254.0, 18.0)
 	minimap.queue_redraw()
+	var j_down := Input.is_physical_key_pressed(KEY_J)
+	if j_down and not j_was_down:
+		minimap.set("big", not bool(minimap.get("big")))
+	j_was_down = j_down
+	var l_down := Input.is_physical_key_pressed(KEY_L)
+	if l_down and not l_was_down:
+		show_route_line = not show_route_line
+		if route_mesh != null:
+			route_mesh.visible = show_route_line
+		if marker != null:
+			marker.visible = show_route_line
+	l_was_down = l_down
 
 	var r_down := Input.is_physical_key_pressed(KEY_P)
 	if r_down and not r_was_down:

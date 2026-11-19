@@ -15,6 +15,7 @@ const TEXT_RANGE: float = 85.0
 
 var road_height: float = 0.3
 var ter = null   # alturas reais (posto pelo city_loader)
+var loader = null   # o city_loader (para saber onde ha asfalto: os sinais nao vao para o meio da rua)
 var pole_t: Array[Transform3D] = []
 var black_t: Array[Transform3D] = []
 var white_t: Array[Transform3D] = []
@@ -179,6 +180,8 @@ func _pole(pos: Vector2, height: float) -> void:
 
 
 func _name_plate(pos: Vector2, face: Vector2, nm: String) -> void:
+	if _bad(pos):
+		return
 	var w := clampf(float(nm.length()) * 0.1 + 0.4, 1.2, 4.2)
 	var y := _gh(pos) + road_height + 2.7
 	_pole(pos, 2.7)
@@ -207,6 +210,8 @@ func _name_plate(pos: Vector2, face: Vector2, nm: String) -> void:
 
 
 func _round_sign(pos: Vector2, face: Vector2, kind: String, txt: String = "50") -> void:
+	if _bad(pos):
+		return
 	var y := _gh(pos) + road_height + 2.3
 	_pole(pos, 2.3)
 	var fb := _face_basis(face)
@@ -232,6 +237,11 @@ func _round_sign(pos: Vector2, face: Vector2, kind: String, txt: String = "50") 
 
 
 # ---------------------------------------------------------------- sinais novos
+
+## true se o sinal cairia em cima de uma rua (acontecia nas avenidas com as faixas separadas).
+func _bad(pos: Vector2) -> bool:
+	return loader != null and bool(loader.call("on_asphalt", pos, 0.35))
+
 
 func _count(k: String) -> void:
 	counts[k] = int(counts.get(k, 0)) + 1
@@ -268,7 +278,7 @@ func _crossing_signs() -> void:
 			# do lado direito de quem chega, 3 m antes da passadeira
 			var dir_in: Vector2 = su * float(sd)
 			var pos: Vector2 = q0 - dir_in * 3.0 + _right(dir_in) * (hw + 0.8)
-			if not _free(pos, 4.0):
+			if _bad(pos) or not _free(pos, 4.0):
 				continue
 			var face := -dir_in
 			var y := _gh(pos) + road_height + 2.3
@@ -311,7 +321,7 @@ func _roundabout_signs(roads: Array) -> void:
 			if not at_end:
 				u = -u
 			var pos := endp - u * 14.0 + _right(u) * (half + 0.7)
-			if not _free(pos, 5.0):
+			if _bad(pos) or not _free(pos, 5.0):
 				continue
 			var face := -u
 			var y := _gh(pos) + road_height + 2.5
@@ -333,6 +343,8 @@ func _roundabout_signs(roads: Array) -> void:
 
 ## H3 - transito de sentido unico: retangulo azul ao alto com seta branca para cima.
 func _one_way_sign(pos: Vector2, face: Vector2) -> void:
+	if _bad(pos):
+		return
 	var y := _gh(pos) + road_height + 2.3
 	_pole(pos, 2.3)
 	var fb := _face_basis(face)
@@ -344,6 +356,8 @@ func _one_way_sign(pos: Vector2, face: Vector2) -> void:
 
 ## C15 - proibido estacionar: disco azul com orla e barra vermelhas.
 func _no_parking_sign(pos: Vector2, face: Vector2) -> void:
+	if _bad(pos):
+		return
 	var y := _gh(pos) + road_height + 2.3
 	_pole(pos, 2.3)
 	var fb := _face_basis(face)

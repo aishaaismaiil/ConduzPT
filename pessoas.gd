@@ -12,6 +12,7 @@ var models: Array = []           # PackedScene
 var peds: Array = []             # {node, a, b, t, side, speed, half}
 var rng := RandomNumberGenerator.new()
 var hit_cooldown: float = 0.0
+var anim_reported := false
 
 
 func setup(g: Node, p: Node3D) -> void:
@@ -62,15 +63,26 @@ func _start_walk(n: Node) -> void:
 	var ap := _find_anim(n)
 	if ap == null:
 		return
+	# Escolhe a animacao mais comprida (os ficheiros do Mixamo trazem as vezes uma animacao
+	# vazia de 1 fotograma, "Take 001", que deixava a pessoa parada de bracos abertos).
 	var chosen := ""
+	var best_len := 0.0
 	for nm in ap.get_animation_list():
 		var low := str(nm).to_lower()
 		if low == "reset":
 			continue
-		if chosen == "" or low.contains("walk") or low.contains("andar"):
+		var an := ap.get_animation(nm)
+		var ln := an.length if an != null else 0.0
+		if low.contains("walk") or low.contains("andar"):
+			ln += 100.0
+		if chosen == "" or ln > best_len:
 			chosen = str(nm)
+			best_len = ln
 	if chosen == "":
 		return
+	if not anim_reported:
+		anim_reported = true
+		print("Pessoas: animacao usada = '", chosen, "' (", snappedf(ap.get_animation(chosen).length, 0.01), " s). Todas: ", ap.get_animation_list())
 	var anim := ap.get_animation(chosen)
 	if anim != null:
 		anim.loop_mode = Animation.LOOP_LINEAR
