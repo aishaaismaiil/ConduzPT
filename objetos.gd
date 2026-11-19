@@ -24,6 +24,13 @@ const KINDS: Dictionary = {
 	"chafariz": [["chafariz", "fountain"], 6.0, false],
 }
 
+# Maximo de triangulos por tipo: estes objetos aparecem centenas/milhares de vezes na cidade,
+# por isso um modelo muito detalhado deixava o jogo parado (a placa grafica nao aguenta).
+const MAX_TRIS: Dictionary = {
+	"candeeiro": 3000, "lixo": 5000, "correio": 4000, "trotinete": 6000, "mota": 15000,
+	"semaforo_peoes": 4000, "tampa": 800, "chafariz": 60000,
+}
+
 var meshes: Dictionary = {}       # tipo -> ArrayMesh
 var places: Dictionary = {}       # tipo -> Array[Transform3D]
 var lamp_pole_x: float = 0.0      # onde fica o poste do candeeiro (o braco fica do outro lado)
@@ -54,8 +61,10 @@ func load_models() -> void:
 		if not (res is PackedScene):
 			continue
 		var info: Array = KINDS[kind]
-		var mesh: ArrayMesh = CarMesh.flatten_scene(res, float(info[1]), bool(info[2]), low.contains("inverter"))
+		print("Objetos: a preparar ", low.get_file(), " ...")
+		var mesh: ArrayMesh = CarMesh.flatten_scene(res, float(info[1]), bool(info[2]), low.contains("inverter"), int(MAX_TRIS.get(kind, 8000)))
 		if mesh == null:
+			print("Objetos: '", low.get_file(), "' e pesado demais para aparecer milhares de vezes. Usa-se o desenho por codigo.")
 			continue
 		meshes[kind] = mesh
 		var empty: Array[Transform3D] = []
@@ -117,7 +126,7 @@ func build(loader: Node) -> void:
 		arr.assign(places[kind])
 		if arr.is_empty():
 			continue
-		loader.call("_add_multimesh_chunked", meshes[kind], null, arr, [])
+		loader.call("_add_multimesh_chunked", meshes[kind], null, arr, [], false, 220.0)
 		counts[kind] = arr.size()
 	if not counts.is_empty():
 		print("Objetos na cidade: ", counts)

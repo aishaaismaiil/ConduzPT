@@ -12,6 +12,7 @@ extends Node3D
 @export var road_height: float = 0.3
 const SIDEWALK := 0.15   # altura do passeio acima da estrada (lancil de 15 cm)
 var jgrid: Dictionary = {}   # cruzamentos numa grelha de 20 m (para walk_y)
+var t0: int = 0               # para escrever na Saida quanto tempo demora cada passo
 @export var show_ground: bool = true
 ## true = conduzes um carro (W A S D ou setas); false = camara livre
 @export var drive_mode: bool = true
@@ -208,6 +209,7 @@ func load_map(path: String) -> Dictionary:
 func start_game(data: Dictionary, choice: Dictionary) -> void:
 	if data.is_empty():
 		return
+	t0 = Time.get_ticks_msec()
 	obj = Node3D.new()
 	obj.set_script(load("res://objetos.gd"))
 	add_child(obj)
@@ -223,11 +225,14 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	_add_areas(data.get("areas", []))
 	_add_paths(data.get("paths", []))
 	_add_roads(data["roads"], data.get("crossings", []))
+	_tick("ruas")
 	if street_furniture:
 		_add_parked_cars(data["roads"])
 	_add_trams_rails(data.get("trams", []))
 	_add_buildings(data["buildings"])
+	_tick("edificios")
 	_commit_layers()
+	_tick("blocos")
 	_add_monuments(data.get("monuments", []))
 	if street_furniture:
 		_add_shop_signs(data.get("shops", []), data["buildings"])
@@ -247,8 +252,10 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 		signs.set("crossings", crossing_spots)
 		signs.call("build", data["roads"], road_height)
 	_add_light_and_environment()
+	_tick("sinais e ceu")
 	if drive_mode:
 		_spawn_car(data, choice)
+		_tick("carro, instrutor e transito")
 		if trams and player != null:
 			var tram_node := Node3D.new()
 			tram_node.set_script(load("res://trams.gd"))
@@ -265,11 +272,17 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	else:
 		_add_fly_camera()
 	_place_objects(data)
+	_tick("objetos")
 	var q := Node.new()
 	q.set_script(load("res://quality.gd"))
 	add_child(q)
 	q.call("setup", sun, env, player)
 	print("Cidade criada: ", data["roads"].size(), " ruas, ", data["buildings"].size(), " edificios.")
+
+
+## Escreve na Saida quanto tempo ja passou (para saber que passo demora mais).
+func _tick(what: String) -> void:
+	print("  [", what, ": ", snappedf(float(Time.get_ticks_msec() - t0) / 1000.0, 0.1), " s]")
 
 
 func _load_json(path: String) -> Dictionary:
@@ -1588,7 +1601,7 @@ func _add_lamps(roads: Array, buildings: Array) -> void:
 					var yaw := atan2(nrm.x * side, nrm.y * side)
 					head_t.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(hp.x, gy + road_height + 4.4, hp.y)))
 				side = -side
-				s += 30.0
+				s += 45.0 if (obj != null and bool(obj.call("has", "candeeiro"))) else 30.0
 			carry = s - seg
 	if obj != null and bool(obj.call("has", "candeeiro")):
 		print("Candeeiros (modelo real): ", pole_t.size())
@@ -1638,7 +1651,7 @@ func rng_scale(p: Vector2) -> float:
 
 
 ## Muitas copias do mesmo objeto, separadas por blocos (so os blocos perto sao desenhados).
-func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transform3D], colors: Array) -> void:
+func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transform3D], colors: Array, shadows: bool = true, view_dist: float = 350.0) -> void:
 	var groups: Dictionary = {}
 	for i in range(transforms.size()):
 		var o := transforms[i].origin
@@ -1660,7 +1673,9 @@ func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transfo
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.material_override = mat
-		mmi.visibility_range_end = 350.0
+		mmi.visibility_range_end = view_dist
+		if not shadows:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.add_to_group("chunk")
 		add_child(mmi)
 

@@ -63,6 +63,7 @@ func _load_car_models() -> void:
 			continue   # este e o carro da jogadora, nao entra no transito
 		if not (low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx")):
 			continue
+		print("Carros reais: a preparar ", low.get_file(), " ...")
 		var res = load(str(path))
 		if not (res is PackedScene):
 			continue
