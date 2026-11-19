@@ -1,3 +1,0 @@
-Modelos 3D gratis (licenca CC0, Poly Haven) que vem com o jogo. Copia a pasta inteira para o projeto.
-banco_jardim/ -> painted_wooden_bench (Poly Haven): bancos de jardim nos passeios.
-Se puseres na tua pasta "objetos" um modelo do mesmo tipo (ex. outro banco), o teu e usado.

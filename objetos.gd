@@ -22,7 +22,6 @@ const KINDS: Dictionary = {
 	"semaforo_peoes": [["pedestrian_traffic_light", "semaforo_peoes", "pedestrian"], 3.0, true],
 	"tampa": [["manhole", "tampa", "esgoto"], 0.7, false],
 	"chafariz": [["chafariz", "fountain"], 6.0, false],
-	"banco": [["bench", "banco"], 1.8, false],
 }
 
 # Maximo de triangulos por tipo: estes objetos aparecem centenas/milhares de vezes na cidade,

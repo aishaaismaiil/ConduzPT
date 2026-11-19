@@ -177,6 +177,7 @@ func _ready() -> void:
 	_build_body()
 	_build_interior()
 	_load_own_model()
+	_build_contact_shadow()
 	_build_camera()
 	_build_mirror()
 	_build_hud()
@@ -387,6 +388,32 @@ func _arrow(ui: Control, c: Vector2, dir: float, col: Color) -> void:
 	var pts := PackedVector2Array([c + Vector2(18.0 * dir, 0.0), c + Vector2(0.0, -14.0), c + Vector2(0.0, -6.0),
 		c + Vector2(-16.0 * dir, -6.0), c + Vector2(-16.0 * dir, 6.0), c + Vector2(0.0, 6.0), c + Vector2(0.0, 14.0)])
 	ui.draw_colored_polygon(pts, col)
+
+
+## Sombra escura e suave mesmo por baixo do carro: "cola" o carro ao chao (nos jogos chama-se
+## sombra de contacto). Sem ela o carro parece flutuar, sobretudo na camara de fora.
+func _build_contact_shadow() -> void:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(64):
+		for x in range(64):
+			var dx := (float(x) - 31.5) / 31.5
+			var dy := (float(y) - 31.5) / 31.5
+			var d := sqrt(dx * dx * 1.0 + dy * dy * 1.0)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.0, 0.0, 0.0, a * a * 0.75))
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2.3, 5.0)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0.0, 0.03, 0.0)
+	add_child(mi)
 
 
 func _build_camera() -> void:

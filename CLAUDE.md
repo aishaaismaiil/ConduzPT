@@ -186,8 +186,10 @@ Godot e escolhe "substituir". Por isso:
 - Ronda 14: Poly Haven CC0 (eu descarrego, ela nao precisa): texturas/relva_*, calcada_normal/
   rugosidade, reboco_normal, telhas_normal, betao_* -> GRASS_SHADER (parques e chao, normal em xz),
   calcada com relevo, predios com relevo de reboco/telhas (NORMAL a partir de wnorm, com FRONT_FACING).
-  Pasta NOVA `modelos_extra/` (no repositorio, so coisas minhas): banco_jardim (gltf 630 tri);
-  objetos.gd le objetos/ e modelos_extra/ (tipo "banco"); bancos a cada 70 m nas ruas calmas.
+  (O banco de jardim foi retirado: ela viu um banco gigante. objetos.gd ainda le modelos_extra/ se existir.)
+  Ela tinha uma MISTURA de versoes (ficheiros soltos de rondas diferentes): entregar sempre o ZIP
+  COMPLETO (git archive HEAD -> scratchpad -> SendUserFile). Sol: shadow_bias 0.03/normal 0.8;
+  car.gd `_build_contact_shadow` (sombra de contacto por baixo do carro).
   Entrega por zip no scratchpad via SendUserFile (pastas texturas e modelos_extra + .gd).
 
 ## Regras de codigo

@@ -397,6 +397,7 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 			turn = 1
 		if turn == 1:
 			rot += PI
+		print("   frente do modelo: ", "rodado 180 graus" if turn == 1 else "ja estava certo", (" (+ inverter)" if flip else ""))
 	# "inverter" no nome do ficheiro: roda mais 180 graus (para quando a deteccao falha)
 	if flip:
 		rot += PI

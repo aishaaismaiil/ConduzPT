@@ -1584,6 +1584,10 @@ func _add_light_and_environment() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 90.0
+	# sombras "coladas" aos objetos (com os valores de origem a sombra do carro aparecia afastada,
+	# como se o carro estivesse a voar)
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 0.8
 	sun.shadow_blur = 1.2
 	sun.add_to_group("sun")
 	add_child(sun)
