@@ -338,13 +338,27 @@ static func build_tram() -> ArrayMesh:
 ##   virado ao longo do eixo Z;
 ## - centrada, assente no chao (y = 0);
 ## - pecas com o mesmo material juntas (muito menos trabalho para a placa grafica).
-static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip: bool = false) -> ArrayMesh:
+static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip: bool = false, max_tris: int = 0) -> ArrayMesh:
 	var root := scene.instantiate()
 	var parts: Array = []
 	_collect_meshes(root, Transform3D.IDENTITY, parts)
 	root.free()
 	if parts.is_empty():
 		return null
+	# Modelos pesados demais sao recusados ANTES do trabalho todo (poupa muito tempo ao carregar)
+	if max_tris > 0:
+		var tris := 0
+		for p in parts:
+			var pm2: Mesh = p[0]
+			var am2 := pm2 as ArrayMesh
+			if am2 == null:
+				continue
+			for si in range(am2.get_surface_count()):
+				var n_idx := am2.surface_get_array_index_len(si)
+				tris += int(float(n_idx if n_idx > 0 else am2.surface_get_array_len(si)) / 3.0)
+		if tris > max_tris:
+			print("Modelo com ", tris, " triangulos (maximo ", max_tris, "): ignorado.")
+			return null
 	var box := AABB()
 	var first := true
 	for p in parts:
@@ -386,10 +400,19 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 	for key in groups.keys():
 		var g2: Array = groups[key]
 		var st2: SurfaceTool = g2[0]
+		var before := out.get_surface_count()
 		var arrays := st2.commit_to_arrays()
 		_fix_normals(arrays)
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		if g2[1] != null:
+		# so posicoes, normais, tangentes, cores e UVs: os ossos e os canais "custom" de alguns
+		# modelos (Sketchfab) vem num formato que o Godot recusa aqui, e nao precisamos deles
+		for ai in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
+			arrays[ai] = null
+		var verts = arrays[Mesh.ARRAY_VERTEX]
+		if verts is PackedVector3Array and (verts as PackedVector3Array).size() > 0:
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if out.get_surface_count() == before:
+			st2.commit(out)   # plano B: como antes (sem corrigir as normais)
+		if out.get_surface_count() > before and g2[1] != null:
 			out.surface_set_material(out.get_surface_count() - 1, g2[1])
 	return out
 

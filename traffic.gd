@@ -67,7 +67,7 @@ func _load_car_models() -> void:
 		if not (res is PackedScene):
 			continue
 		var is_bus := low.contains("bus") or low.contains("autocarro")
-		var mesh: ArrayMesh = CarMesh.flatten_scene(res, 11.0 if is_bus else 4.3, false, low.contains("inverter"))
+		var mesh: ArrayMesh = CarMesh.flatten_scene(res, 11.0 if is_bus else 4.3, false, low.contains("inverter"), 150000)
 		if mesh == null:
 			continue
 		var box := mesh.get_aabb()
