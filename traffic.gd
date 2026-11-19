@@ -22,7 +22,9 @@ func setup(g: Node) -> void:
 	for i in range(car_count):
 		var body := _make_body(i)
 		add_child(body)
-		if not car_models.is_empty() and rng.randf() < 0.8:
+		# com 3 ou mais modelos reais, o transito so usa esses (nada de carros feitos por codigo)
+		var share := 1.0 if car_models.size() >= 3 else 0.8
+		if not car_models.is_empty() and rng.randf() < share:
 			var k := rng.randi_range(0, car_models.size() - 1)
 			_use_model(body, car_models[k], str(model_names[k]))
 		var cruise := rng.randf_range(8.0, 13.0)
@@ -54,6 +56,8 @@ func _load_car_models() -> void:
 				files.append("res://carros/" + sub + "/" + f2)
 	for path in files:
 		var low := str(path).to_lower()
+		if low.get_file().begins_with("meu_carro"):
+			continue   # este e o carro da jogadora, nao entra no transito
 		if low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx"):
 			var res = load(str(path))
 			if res is PackedScene:

@@ -104,6 +104,9 @@ var side_right_frame: ColorRect
 
 # ------------------------------------------------------------- pecas visiveis
 var body: Node3D                # carrocaria + interior + camara (inclina)
+var body_mesh: MeshInstance3D   # carrocaria feita por codigo
+var own_model: Node3D = null    # o carro real da jogadora (carros/meu_carro.glb), visto de fora
+var wheel_pivots: Array[Node3D] = []
 var tail_mat: StandardMaterial3D
 var blink_mat_l: StandardMaterial3D
 var blink_mat_r: StandardMaterial3D
@@ -158,6 +161,7 @@ func _ready() -> void:
 	_build_collision()
 	_build_body()
 	_build_interior()
+	_load_own_model()
 	_build_camera()
 	_build_mirror()
 	_build_hud()
@@ -215,6 +219,7 @@ func _build_body() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = info["mesh"]
 	body.add_child(mi)
+	body_mesh = mi
 	var mats: Dictionary = info["mats"]
 	tail_mat = mats["tail"]
 	blink_mat_l = mats["blink_l"]
@@ -227,6 +232,7 @@ func _build_body() -> void:
 			var pivot := Node3D.new()
 			pivot.position = Vector3(0.80 * float(sx), CarMesh.WHEEL_R, float(z))
 			add_child(pivot)
+			wheel_pivots.append(pivot)
 			var spin := Node3D.new()
 			pivot.add_child(spin)
 			var wm := MeshInstance3D.new()
@@ -376,8 +382,57 @@ func _build_camera() -> void:
 	cam.make_current()
 
 
+## O teu carro real: carros/meu_carro.glb (ou .gltf/.fbx). Aparece na camara de fora;
+## dentro do carro continua o tablier com ponteiros, volante e alavanca.
+func _load_own_model() -> void:
+	for ext in ["glb", "gltf", "fbx"]:
+		var path := "res://carros/meu_carro." + str(ext)
+		if not ResourceLoader.exists(path):
+			continue
+		var scene = load(path)
+		if not (scene is PackedScene):
+			continue
+		own_model = (scene as PackedScene).instantiate() as Node3D
+		if own_model == null:
+			return
+		body.add_child(own_model)
+		var box := _model_box(own_model)
+		if box.size.x > box.size.z:
+			own_model.rotation.y = PI / 2.0
+		if path.contains("inverter"):
+			own_model.rotation.y += PI
+		box = _model_box(own_model)
+		var k := 4.4 / maxf(box.size.z, 0.01)
+		own_model.scale = own_model.scale * k
+		box = _model_box(own_model)
+		own_model.position -= Vector3(box.get_center().x, box.position.y, box.get_center().z)
+		print("O teu carro: ", path)
+		return
+
+
+func _model_box(n: Node3D) -> AABB:
+	var inv := body.global_transform.affine_inverse()
+	var box := AABB()
+	var first := true
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = c
+		var b := inv * mi.global_transform * mi.get_aabb()
+		if first:
+			box = b
+			first = false
+		else:
+			box = box.merge(b)
+	return box
+
+
 func _apply_view() -> void:
 	look_yaw = 0.0
+	# Com o carro real: de fora ve-se o modelo; de dentro, o habitaculo feito por codigo.
+	if own_model != null:
+		own_model.visible = not driver_view
+		body_mesh.visible = driver_view
+		for wp in wheel_pivots:
+			wp.visible = driver_view
 	if driver_view:
 		cam.top_level = false
 		cam.near = 0.1
