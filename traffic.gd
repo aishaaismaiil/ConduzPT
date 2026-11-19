@@ -18,15 +18,9 @@ var model_names: Array = []
 func setup(g: Node) -> void:
 	guide = g
 	rng.randomize()
-	_load_car_models()
 	for i in range(car_count):
 		var body := _make_body(i)
 		add_child(body)
-		# com 3 ou mais modelos reais, o transito so usa esses (nada de carros feitos por codigo)
-		var share := 1.0 if car_models.size() >= 3 else 0.8
-		if not car_models.is_empty() and rng.randf() < share:
-			var k := rng.randi_range(0, car_models.size() - 1)
-			_use_model(body, car_models[k], str(model_names[k]))
 		var cruise := rng.randf_range(8.0, 13.0)
 		var c := {
 			"body": body, "a": 0, "b": 0, "t": 0.0,
@@ -36,7 +30,8 @@ func setup(g: Node) -> void:
 		cars.append(c)
 		_respawn(c)
 		_place(c, 0.0)   # nunca ficam todos na origem do mundo
-	print("Transito: ", cars.size(), " carros")
+	print("Transito: ", cars.size(), " carros (os modelos reais entram daqui a pouco)")
+	_load_car_models.call_deferred()
 
 
 ## Modelos de carros reais (.glb, .gltf ou .fbx) na pasta res://carros (e subpastas).
@@ -45,6 +40,7 @@ func setup(g: Node) -> void:
 ## Ficam de fora: o carro da jogadora (meu_carro), ficheiros com varios carros lado a lado
 ## e modelos pesados demais para o transito (mais de 150 mil triangulos).
 func _load_car_models() -> void:
+	await get_tree().create_timer(1.5).timeout   # primeiro o jogo aparece, depois os modelos
 	var dir := DirAccess.open("res://carros")
 	if dir == null:
 		print("Carros reais: 0 (cria a pasta 'carros' e poe la modelos .glb)")
@@ -64,12 +60,11 @@ func _load_car_models() -> void:
 		if not (low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx")):
 			continue
 		print("Carros reais: a preparar ", low.get_file(), " ...")
-		var res = load(str(path))
-		if not (res is PackedScene):
-			continue
+		await get_tree().process_frame   # um modelo de cada vez, sem congelar o jogo
 		var is_bus := low.contains("bus") or low.contains("autocarro")
-		var mesh: ArrayMesh = CarMesh.flatten_scene(res, 11.0 if is_bus else 4.3, false, low.contains("inverter"), 150000)
+		var mesh: ArrayMesh = CarMesh.flatten_cached(str(path), 11.0 if is_bus else 4.3, false, low.contains("inverter"), 150000, 0.0 if is_bus else 0.62)
 		if mesh == null:
+			print("Carros reais: '", low.get_file(), "' ignorado (pesado demais ou varios carros no mesmo ficheiro).")
 			continue
 		var box := mesh.get_aabb()
 		if box.size.x > box.size.z * 0.62:
@@ -82,6 +77,14 @@ func _load_car_models() -> void:
 		car_models.append(mesh)
 		model_names.append(low)
 	print("Carros reais: ", car_models.size(), " modelos")
+	if car_models.is_empty():
+		return
+	# troca os carros feitos por codigo pelos modelos reais
+	var share := 1.0 if car_models.size() >= 3 else 0.8
+	for c in cars:
+		if rng.randf() < share:
+			var k := rng.randi_range(0, car_models.size() - 1)
+			_use_model(c["body"], car_models[k], str(model_names[k]))
 
 
 ## Troca o carro desenhado por codigo pelo modelo real (ja com o tamanho certo).

@@ -338,7 +338,7 @@ static func build_tram() -> ArrayMesh:
 ##   virado ao longo do eixo Z;
 ## - centrada, assente no chao (y = 0);
 ## - pecas com o mesmo material juntas (muito menos trabalho para a placa grafica).
-static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip: bool = false, max_tris: int = 0) -> ArrayMesh:
+static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip: bool = false, max_tris: int = 0, max_ratio: float = 0.0) -> ArrayMesh:
 	var root := scene.instantiate()
 	var parts: Array = []
 	_collect_meshes(root, Transform3D.IDENTITY, parts)
@@ -370,6 +370,14 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 			first = false
 		else:
 			box = box.merge(b)
+	# Ficheiros com varios carros lado a lado (largura quase igual ao comprimento):
+	# recusados ja aqui, antes do trabalho pesado de juntar as pecas.
+	if max_ratio > 0.0:
+		var lo := minf(box.size.x, box.size.z)
+		var hi := maxf(box.size.x, box.size.z)
+		if hi > 0.0 and lo > hi * max_ratio:
+			print("Modelo com proporcoes de varios objetos juntos: ignorado.")
+			return null
 	var rot := 0.0
 	if not by_height and box.size.x > box.size.z:
 		rot = PI / 2.0
@@ -421,6 +429,9 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 ## superficie) ficam com o comprimento errado e o modelo fica com manchas escuras ou
 ## brilhos estranhos. Aqui voltam a ter comprimento 1.
 static func _fix_normals(arrays: Array) -> void:
+	var vv = arrays[Mesh.ARRAY_VERTEX]
+	if vv is PackedVector3Array and (vv as PackedVector3Array).size() > 300000:
+		return   # modelo enorme: corrigir ponto a ponto demoraria demasiado
 	var nrm = arrays[Mesh.ARRAY_NORMAL]
 	if nrm is PackedVector3Array:
 		var n3: PackedVector3Array = nrm
@@ -442,6 +453,27 @@ static func _fix_normals(arrays: Array) -> void:
 				t4[i + 2] = tv.z
 			i += 4
 		arrays[Mesh.ARRAY_TANGENT] = t4
+
+
+## Como flatten_scene, mas lembra-se dos modelos RECUSADOS (pesados demais ou com varios
+## carros no mesmo ficheiro) num ficheiro pequeno em user://modelos_cache/, para da proxima
+## vez nem se perder tempo a abri-los. (Os modelos aceites nao se guardam: ocupariam muito disco.)
+static func flatten_cached(path: String, size: float, by_height: bool, flip: bool = false, max_tris: int = 0, max_ratio: float = 0.0) -> ArrayMesh:
+	DirAccess.make_dir_recursive_absolute("user://modelos_cache")
+	var stamp := str(FileAccess.get_modified_time(path))
+	var tag := path.get_file().get_basename().validate_filename() + "_" + str(snappedf(size, 0.1)) + "_" + stamp + "_v2"
+	var no_path := "user://modelos_cache/" + tag + ".nao"
+	if FileAccess.file_exists(no_path):
+		return null
+	var res = load(path)
+	if not (res is PackedScene):
+		return null
+	var mesh := flatten_scene(res, size, by_height, flip, max_tris, max_ratio)
+	if mesh == null:
+		var f := FileAccess.open(no_path, FileAccess.WRITE)
+		if f != null:
+			f.store_string("recusado")
+	return mesh
 
 
 static func _collect_meshes(n: Node, parent_xf: Transform3D, out: Array) -> void:

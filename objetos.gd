@@ -57,12 +57,9 @@ func load_models() -> void:
 		var kind := _kind_of(low.get_file())
 		if kind == "" or meshes.has(kind):
 			continue
-		var res = load(str(path))
-		if not (res is PackedScene):
-			continue
 		var info: Array = KINDS[kind]
 		print("Objetos: a preparar ", low.get_file(), " ...")
-		var mesh: ArrayMesh = CarMesh.flatten_scene(res, float(info[1]), bool(info[2]), low.contains("inverter"), int(MAX_TRIS.get(kind, 8000)))
+		var mesh: ArrayMesh = CarMesh.flatten_cached(str(path), float(info[1]), bool(info[2]), low.contains("inverter"), int(MAX_TRIS.get(kind, 8000)))
 		if mesh == null:
 			print("Objetos: '", low.get_file(), "' e pesado demais para aparecer milhares de vezes. Usa-se o desenho por codigo.")
 			continue

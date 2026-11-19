@@ -394,10 +394,7 @@ func _load_own_model() -> void:
 			continue
 		if not (low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx")):
 			continue
-		var scene = load("res://carros/" + f)
-		if not (scene is PackedScene):
-			continue
-		var mesh: ArrayMesh = CarMesh.flatten_scene(scene, 4.4, false, low.contains("inverter"))
+		var mesh: ArrayMesh = CarMesh.flatten_cached("res://carros/" + f, 4.4, false, low.contains("inverter"), 400000)
 		if mesh == null:
 			continue
 		var mi := MeshInstance3D.new()
