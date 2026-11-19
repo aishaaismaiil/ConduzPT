@@ -8,3 +8,9 @@ reboco_*       -> painted_plaster_wall
 ceu.hdr        -> kloofendal_48d_partly_cloudy_puresky (2k)
 
 Esta pasta inteira vai para dentro da pasta do projeto Godot (fica res://texturas/).
+
+Fachadas modernas (ambientCG, https://ambientcg.com, licenca CC0):
+fachada_moderna_1.jpg -> Facade018A
+fachada_moderna_2.jpg -> Facade019A
+fachada_moderna_3.jpg -> Facade020A
+fachada_moderna_4.jpg -> Facade006

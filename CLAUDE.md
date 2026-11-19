@@ -145,6 +145,20 @@ Godot e escolhe "substituir". Por isso:
 - Tablier: `car.gd` desenha o quadrante numa SubViewport (640x240) posta num QuadMesh atras do
   volante; alavanca das mudancas em H na consola; painel no ecra so com tecla V ou camara de fora.
 
+- Ronda 11 (queixa: carros "podres", passeio plano, poucos sinais, texturas basicas):
+  `car_mesh.flatten_scene` normaliza normais/tangentes (`_fix_normals`) - os modelos escalados ficavam
+  com sombreado estragado. PASSEIOS ELEVADOS: `SIDEWALK = 0.15`; em `_add_roads` cada troco tem
+  calcada rasa por baixo (road_height - 0.07) + passeio elevado (half+0.25..half+2.2) + lancil +
+  faces verticais (`_wall`), cortados perto dos cruzamentos (nos com >= 3 vizinhos, raio
+  meia-largura + 2.6) onde ha um disco de asfalto. `walk_y(p)` (publico) da a altura de quem esta
+  no passeio (usado por objetos, pilaretes, letreiros, pessoas.gd). SINAIS NOVOS em street_signs.gd:
+  limite real (maxspeed), H7 passadeira (`crossings` = crossing_spots), D4 rotunda + cedencia,
+  H3 sentido unico, C15 proibido estacionar (primary/secondary/trunk). FACHADAS MODERNAS: predios
+  >= 28 m e >= 300 m2 tem estilo 0.95 -> shader usa `texturas/fachada_moderna_1..4.jpg`
+  (ambientCG CC0) e terraco de cimento (Chelas ~200 predios, Baixa ~8).
+  Pendente: autoestradas (2.a Circular/A1) com placas azuis (`destination` do OSM); pessoas em T
+  (pedir a pasta `pessoas` num zip no Drive); Bench em .glb.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

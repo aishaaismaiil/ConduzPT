@@ -386,10 +386,39 @@ static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip
 	for key in groups.keys():
 		var g2: Array = groups[key]
 		var st2: SurfaceTool = g2[0]
-		st2.commit(out)
+		var arrays := st2.commit_to_arrays()
+		_fix_normals(arrays)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		if g2[1] != null:
 			out.surface_set_material(out.get_surface_count() - 1, g2[1])
 	return out
+
+
+## Ao mudar o tamanho do modelo, as normais e tangentes (que dizem como a luz bate na
+## superficie) ficam com o comprimento errado e o modelo fica com manchas escuras ou
+## brilhos estranhos. Aqui voltam a ter comprimento 1.
+static func _fix_normals(arrays: Array) -> void:
+	var nrm = arrays[Mesh.ARRAY_NORMAL]
+	if nrm is PackedVector3Array:
+		var n3: PackedVector3Array = nrm
+		for i in range(n3.size()):
+			var v := n3[i]
+			if v.length_squared() > 0.0:
+				n3[i] = v.normalized()
+		arrays[Mesh.ARRAY_NORMAL] = n3
+	var tan = arrays[Mesh.ARRAY_TANGENT]
+	if tan is PackedFloat32Array:
+		var t4: PackedFloat32Array = tan
+		var i := 0
+		while i + 3 < t4.size():
+			var tv := Vector3(t4[i], t4[i + 1], t4[i + 2])
+			if tv.length_squared() > 0.0:
+				tv = tv.normalized()
+				t4[i] = tv.x
+				t4[i + 1] = tv.y
+				t4[i + 2] = tv.z
+			i += 4
+		arrays[Mesh.ARRAY_TANGENT] = t4
 
 
 static func _collect_meshes(n: Node, parent_xf: Transform3D, out: Array) -> void:

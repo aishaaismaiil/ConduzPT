@@ -168,7 +168,10 @@ func _physics_process(delta: float) -> void:
 		var right := Vector2(-f.y, f.x)
 		var pos := pa + f * float(pd["t"]) + right * float(pd["side"]) * (float(pd["half"]) + 1.2)
 		var node: Node3D = pd["node"]
-		node.global_position = Vector3(pos.x, _gh(pos) + float(guide.road_height) - 0.1, pos.y)
+		var py: float = _gh(pos) + float(guide.road_height) - 0.1
+		if get_parent() != null and get_parent().has_method("walk_y"):
+			py = float(get_parent().call("walk_y", pos))
+		node.global_position = Vector3(pos.x, py, pos.y)
 		node.rotation.y = atan2(f.x, f.y)   # os modelos olham para +Z
 		# Atropelamento
 		if pos.distance_to(pp) < 1.4 and car_speed > 1.5 and hit_cooldown <= 0.0:
