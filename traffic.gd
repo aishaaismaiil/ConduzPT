@@ -39,8 +39,11 @@ func setup(g: Node) -> void:
 	print("Transito: ", cars.size(), " carros")
 
 
-## Modelos de carros reais (.glb, .gltf ou .fbx) na pasta res://carros (e subpastas, para
-## modelos do Sketchfab em "glTF", que vem numa pasta com scene.gltf).
+## Modelos de carros reais (.glb, .gltf ou .fbx) na pasta res://carros (e subpastas).
+## Cada modelo e "achatado" numa so malha com o tamanho real (car_mesh.flatten_scene):
+## carros com 4,3 m, autocarros ("bus"/"autocarro" no nome) com 11 m.
+## Ficam de fora: o carro da jogadora (meu_carro), ficheiros com varios carros lado a lado
+## e modelos pesados demais para o transito (mais de 150 mil triangulos).
 func _load_car_models() -> void:
 	var dir := DirAccess.open("res://carros")
 	if dir == null:
@@ -58,51 +61,43 @@ func _load_car_models() -> void:
 		var low := str(path).to_lower()
 		if low.get_file().begins_with("meu_carro"):
 			continue   # este e o carro da jogadora, nao entra no transito
-		if low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx"):
-			var res = load(str(path))
-			if res is PackedScene:
-				car_models.append(res)
-				model_names.append(low)
+		if not (low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx")):
+			continue
+		var res = load(str(path))
+		if not (res is PackedScene):
+			continue
+		var is_bus := low.contains("bus") or low.contains("autocarro")
+		var mesh: ArrayMesh = CarMesh.flatten_scene(res, 11.0 if is_bus else 4.3, false, low.contains("inverter"))
+		if mesh == null:
+			continue
+		var box := mesh.get_aabb()
+		if box.size.x > box.size.z * 0.62:
+			print("Carros reais: '", low.get_file(), "' parece ter varios carros juntos. Ignorado.")
+			continue
+		var tris := int(mesh.get_faces().size() / 3.0)
+		if tris > 150000:
+			print("Carros reais: '", low.get_file(), "' e pesado demais para o transito (", tris, " triangulos). Bom para 'meu_carro'.")
+			continue
+		car_models.append(mesh)
+		model_names.append(low)
 	print("Carros reais: ", car_models.size(), " modelos")
 
 
-## Troca o carro desenhado por codigo por um modelo real: mede-o, poe-no com 4,3 m de comprimento,
-## virado para a frente (-Z), centrado e assente no chao. Se o nome do ficheiro tiver
-## "inverter", roda 180 graus (para modelos que venham virados ao contrario).
-func _use_model(body: Node3D, scene: PackedScene, fname: String) -> void:
-	var inst := scene.instantiate() as Node3D
-	if inst == null:
-		return
+## Troca o carro desenhado por codigo pelo modelo real (ja com o tamanho certo).
+func _use_model(body: Node3D, mesh: ArrayMesh, _fname: String) -> void:
 	for c in body.get_children():
 		if c is MeshInstance3D:
 			c.queue_free()
-	body.add_child(inst)
-	var box := _local_aabb(body, inst)
-	if box.size.x > box.size.z:
-		inst.rotation.y = PI / 2.0
-	if fname.contains("inverter"):
-		inst.rotation.y += PI
-	box = _local_aabb(body, inst)
-	var length := maxf(box.size.z, 0.01)
-	var k := 4.3 / length
-	inst.scale = inst.scale * k
-	box = _local_aabb(body, inst)
-	inst.position -= Vector3(box.get_center().x, box.position.y, box.get_center().z)
-
-
-func _local_aabb(body: Node3D, inst: Node3D) -> AABB:
-	var inv := body.global_transform.affine_inverse()
-	var box := AABB()
-	var first := true
-	for c in inst.find_children("*", "MeshInstance3D", true, false):
-		var mi: MeshInstance3D = c
-		var b := inv * mi.global_transform * mi.get_aabb()
-		if first:
-			box = b
-			first = false
-		else:
-			box = box.merge(b)
-	return box
+		if c is CollisionShape3D:
+			var box := mesh.get_aabb()
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(box.size.x, box.size.y * 0.8, box.size.z)
+			(c as CollisionShape3D).shape = shape
+			(c as CollisionShape3D).position = Vector3(0.0, box.size.y * 0.45, 0.0)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.visibility_range_end = 350.0
+	body.add_child(mi)
 
 
 func _respawn(c: Dictionary) -> void:

@@ -329,3 +329,76 @@ static func build_tram() -> ArrayMesh:
 		st.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, mats[nm])
 	return mesh
+
+
+# ================================================================ modelos descarregados
+
+## Junta todas as pecas de um modelo (.glb/.fbx) numa so malha, ja ajustada ao tamanho real:
+## - by_height = true: a altura fica "size"; false: o comprimento (eixo maior) fica "size",
+##   virado ao longo do eixo Z;
+## - centrada, assente no chao (y = 0);
+## - pecas com o mesmo material juntas (muito menos trabalho para a placa grafica).
+static func flatten_scene(scene: PackedScene, size: float, by_height: bool, flip: bool = false) -> ArrayMesh:
+	var root := scene.instantiate()
+	var parts: Array = []
+	_collect_meshes(root, Transform3D.IDENTITY, parts)
+	root.free()
+	if parts.is_empty():
+		return null
+	var box := AABB()
+	var first := true
+	for p in parts:
+		var pm: Mesh = p[0]
+		var pt: Transform3D = p[1]
+		var b := pt * pm.get_aabb()
+		if first:
+			box = b
+			first = false
+		else:
+			box = box.merge(b)
+	var rot := 0.0
+	if not by_height and box.size.x > box.size.z:
+		rot = PI / 2.0
+	if flip:
+		rot += PI
+	var dim := box.size.y if by_height else maxf(box.size.x, box.size.z)
+	var k := size / maxf(dim, 0.0001)
+	var c := Vector3(box.get_center().x, box.position.y, box.get_center().z)
+	var r := Basis(Vector3.UP, rot)
+	var base := Transform3D(r * Basis.from_scale(Vector3(k, k, k)), r * (-(c * k)))
+	var groups: Dictionary = {}   # "material_formato" -> [SurfaceTool, material]
+	for p in parts:
+		var mesh: Mesh = p[0]
+		var xf: Transform3D = base * (p[1] as Transform3D)
+		var over: Material = p[2]
+		for si in range(mesh.get_surface_count()):
+			var mat: Material = over if over != null else mesh.surface_get_material(si)
+			var am := mesh as ArrayMesh
+			var fmt: int = am.surface_get_format(si) if am != null else 0
+			var key := str(mat.get_instance_id() if mat != null else 0) + "_" + str(fmt)
+			if not groups.has(key):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				groups[key] = [st, mat]
+			var g: Array = groups[key]
+			(g[0] as SurfaceTool).append_from(mesh, si, xf)
+	var out := ArrayMesh.new()
+	for key in groups.keys():
+		var g2: Array = groups[key]
+		var st2: SurfaceTool = g2[0]
+		st2.commit(out)
+		if g2[1] != null:
+			out.surface_set_material(out.get_surface_count() - 1, g2[1])
+	return out
+
+
+static func _collect_meshes(n: Node, parent_xf: Transform3D, out: Array) -> void:
+	var xf := parent_xf
+	if n is Node3D:
+		xf = parent_xf * (n as Node3D).transform
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.mesh != null and mi.visible:
+			out.append([mi.mesh, xf, mi.material_override])
+	for c in n.get_children():
+		_collect_meshes(c, xf, out)

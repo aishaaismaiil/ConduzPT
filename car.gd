@@ -385,28 +385,26 @@ func _build_camera() -> void:
 ## O teu carro real: carros/meu_carro.glb (ou .gltf/.fbx). Aparece na camara de fora;
 ## dentro do carro continua o tablier com ponteiros, volante e alavanca.
 func _load_own_model() -> void:
-	for ext in ["glb", "gltf", "fbx"]:
-		var path := "res://carros/meu_carro." + str(ext)
-		if not ResourceLoader.exists(path):
+	var dir := DirAccess.open("res://carros")
+	if dir == null:
+		return
+	for f in dir.get_files():
+		var low := f.to_lower()
+		if not low.begins_with("meu_carro"):
 			continue
-		var scene = load(path)
+		if not (low.ends_with(".glb") or low.ends_with(".gltf") or low.ends_with(".fbx")):
+			continue
+		var scene = load("res://carros/" + f)
 		if not (scene is PackedScene):
 			continue
-		own_model = (scene as PackedScene).instantiate() as Node3D
-		if own_model == null:
-			return
-		body.add_child(own_model)
-		var box := _model_box(own_model)
-		if box.size.x > box.size.z:
-			own_model.rotation.y = PI / 2.0
-		if path.contains("inverter"):
-			own_model.rotation.y += PI
-		box = _model_box(own_model)
-		var k := 4.4 / maxf(box.size.z, 0.01)
-		own_model.scale = own_model.scale * k
-		box = _model_box(own_model)
-		own_model.position -= Vector3(box.get_center().x, box.position.y, box.get_center().z)
-		print("O teu carro: ", path)
+		var mesh: ArrayMesh = CarMesh.flatten_scene(scene, 4.4, false, low.contains("inverter"))
+		if mesh == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		body.add_child(mi)
+		own_model = mi
+		print("O teu carro: res://carros/", f)
 		return
 
 

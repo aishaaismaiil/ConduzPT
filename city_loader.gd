@@ -34,6 +34,9 @@ var guide: Node
 var layers: Dictionary = {}
 var layer_mats: Dictionary = {}
 var bollard_spots: Array[Transform3D] = []
+var obj: Node = null                 # objetos reais da pasta res://objetos (objetos.gd)
+var crossing_spots: Array = []       # [centro, direcao da rua, normal, meia-largura] de cada passadeira
+var shop_fronts: Array = []          # [ponto na fachada, para fora, ao longo, categoria]
 
 const ASPHALT_SHADER := """
 shader_type spatial;
@@ -203,6 +206,10 @@ func load_map(path: String) -> Dictionary:
 func start_game(data: Dictionary, choice: Dictionary) -> void:
 	if data.is_empty():
 		return
+	obj = Node3D.new()
+	obj.set_script(load("res://objetos.gd"))
+	add_child(obj)
+	obj.call("load_models")
 	if ter.load_from(data.get("terrain", {})):
 		print("Relevo real: sim (", data["terrain"]["min"], " a ", data["terrain"]["max"], " m)")
 	else:
@@ -254,6 +261,7 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 			people.call("setup", guide, player)
 	else:
 		_add_fly_camera()
+	_place_objects(data)
 	var q := Node.new()
 	q.set_script(load("res://quality.gd"))
 	add_child(q)
@@ -569,6 +577,7 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 			var q0: Vector2 = best[0]
 			var hw: float = float(best[3])
 			_add_zebra(_st("marks", q0), q0 - su * 1.5, su, sn, hw)
+			crossing_spots.append([q0, su, sn, hw])
 			for lon in [-3.6, -2.4, 2.4, 3.6]:
 				for sd in [-1.0, 1.0]:
 					var bp: Vector2 = q0 + su * float(lon) + sn * (hw + 0.45) * float(sd)
@@ -648,6 +657,7 @@ func _add_shop_signs(shops: Array, buildings: Array) -> void:
 			t_on = fmod(t_on + w_board + 0.4, maxf(wall_len, 0.1))
 			q0 = wa + along * t_on
 		placed.append(q0)
+		shop_fronts.append([q0, out, along, cat])
 		var base: float = ter.h(q0.x, q0.y) + road_height - 0.1
 		var center := q0 + out * 0.1
 		var col := _shop_color(cat, nm)
@@ -744,6 +754,60 @@ func _shop_color(cat: String, nm: String) -> Color:
 	return Color(0.14, 0.14, 0.17)
 
 
+## Poe os objetos reais (pasta objetos) nos sitios certos e desenha-os.
+func _place_objects(data: Dictionary) -> void:
+	if obj == null:
+		return
+	var k := 0
+	# trotinetes e marcos do correio a porta das lojas reais
+	for sf in shop_fronts:
+		k += 1
+		var q0: Vector2 = sf[0]
+		var out: Vector2 = sf[1]
+		var along: Vector2 = sf[2]
+		var cat: String = sf[3]
+		if cat == "correios" or k % 23 == 0:
+			var mp := q0 + out * 1.0 - along * 1.4
+			obj.call("add", "correio", Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(mp.x, ter.h(mp.x, mp.y) + road_height - 0.1, mp.y)))
+		elif k % 3 == 0 and cat in ["cafe", "restaurante", "bar", "loja", "pastelaria"]:
+			var tp := q0 + out * 1.3 + along * 1.6
+			obj.call("add", "trotinete", Transform3D(Basis(Vector3.UP, atan2(-along.x, -along.y) + 0.3), Vector3(tp.x, ter.h(tp.x, tp.y) + road_height - 0.1, tp.y)))
+	# semaforos de peoes nas passadeiras que ficam junto a semaforos
+	var signals: Array = data.get("signals", [])
+	for cs in crossing_spots:
+		var q1: Vector2 = cs[0]
+		var near := false
+		for sg in signals:
+			if Vector2(float(sg[0]), float(sg[1])).distance_to(q1) < 30.0:
+				near = true
+				break
+		if not near:
+			continue
+		var sn: Vector2 = cs[2]
+		var hw: float = cs[3]
+		for sd in [-1.0, 1.0]:
+			var lp: Vector2 = q1 + sn * (hw + 0.6) * float(sd)
+			obj.call("add", "semaforo_peoes", Transform3D(Basis(Vector3.UP, atan2(sn.x * float(sd), sn.y * float(sd))), Vector3(lp.x, ter.h(lp.x, lp.y) + road_height - 0.1, lp.y)))
+	# tampas de esgoto no asfalto
+	for road in data["roads"]:
+		var pts: Array = road["points"]
+		var half: float = float(road["width"]) / 2.0
+		for i in range(pts.size() - 1):
+			var a := Vector2(pts[i][0], pts[i][1])
+			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+			var seg := a.distance_to(b)
+			if seg < 30.0:
+				continue
+			var u := (b - a) / seg
+			var nrm := Vector2(-u.y, u.x)
+			var s := 15.0
+			while s < seg - 10.0:
+				var mp2 := a + u * s + nrm * half * 0.45
+				obj.call("add", "tampa", Transform3D(Basis(Vector3.UP, s), Vector3(mp2.x, ter.h(mp2.x, mp2.y) + road_height + 0.012, mp2.y)))
+				s += 55.0
+	obj.call("build", self)
+
+
 ## Carros estacionados nas ruas residenciais (meio em cima do passeio, como em Lisboa).
 ## Poucos modelos diferentes, desenhados com MultiMesh por bloco: pesa pouco.
 func _add_parked_cars(roads: Array) -> void:
@@ -794,6 +858,16 @@ func _add_parked_cars(roads: Array) -> void:
 				var s := s0
 				while s < s1:
 					var r := absf(sin(a.x * 3.1 + a.y * 1.7 + s * 0.91 + side * 5.0))
+					if r <= 0.38 and obj != null:
+						# lugares vazios: as vezes uma mota ou um ecoponto
+						var cq := a + u * s + nrm * side * (half + 0.45)
+						var gy0: float = ter.h(cq.x, cq.y) + road_height - 0.02
+						var fq := u if side > 0.0 else -u
+						if r > 0.24 and r < 0.33 and bool(obj.call("has", "mota")):
+							obj.call("add", "mota", Transform3D(Basis(Vector3.UP, atan2(-fq.x, -fq.y)), Vector3(cq.x, gy0, cq.y)))
+						elif r < 0.05 and bool(obj.call("has", "lixo")):
+							var bq := a + u * s + nrm * side * (half + 1.1)
+							obj.call("add", "lixo", Transform3D(Basis(Vector3.UP, atan2(-u.x, -u.y)), Vector3(bq.x, ter.h(bq.x, bq.y) + road_height - 0.1, bq.y)))
 					if r > 0.38:   # ha lugares vazios
 						var c := a + u * s + nrm * side * (half + 0.45)
 						# na faixa da direita viram para a frente; do outro lado, ao contrario
@@ -1387,7 +1461,12 @@ func _add_lamps(roads: Array, buildings: Array) -> void:
 			var s := carry
 			while s < seg:
 				var spot := a + u * s + nrm * side * (half + 0.9)
-				if not _inside_building(spot, pb[0], pb[1]):
+				if not _inside_building(spot, pb[0], pb[1]) and obj != null and bool(obj.call("has", "candeeiro")):
+					# candeeiro real: braco virado para a estrada
+					obj.call("add_lamp", Vector3(spot.x, ter.h(spot.x, spot.y) + road_height - 0.1, spot.y), -nrm * side)
+					pole_t.append(Transform3D())
+					head_t.append(Transform3D())
+				elif not _inside_building(spot, pb[0], pb[1]):
 					var gy: float = ter.h(spot.x, spot.y)
 					pole_t.append(Transform3D(Basis(), Vector3(spot.x, gy + road_height + 2.2, spot.y)))
 					var hp := spot - nrm * side * 0.5
@@ -1396,6 +1475,9 @@ func _add_lamps(roads: Array, buildings: Array) -> void:
 				side = -side
 				s += 30.0
 			carry = s - seg
+	if obj != null and bool(obj.call("has", "candeeiro")):
+		print("Candeeiros (modelo real): ", pole_t.size())
+		return
 	if pole_t.size() > 1500:
 		pole_t.resize(1500)
 		head_t.resize(1500)
@@ -1491,6 +1573,9 @@ func _add_monuments(mons: Array) -> void:
 		var h: float = float(mo.get("height", 0.0))
 		match kind:
 			"fountain":
+				if obj != null and bool(obj.call("has", "chafariz")):
+					obj.call("add", "chafariz", Transform3D(Basis(Vector3.UP, mx * 0.37), p))
+					continue
 				_prim(_cyl_mesh(3.5, 0.7), p + Vector3(0.0, 0.35, 0.0), stone)
 				_prim(_cyl_mesh(3.1, 0.1), p + Vector3(0.0, 0.66, 0.0), water)
 				_prim(_cyl_mesh(0.5, 2.6), p + Vector3(0.0, 1.3, 0.0), stone)

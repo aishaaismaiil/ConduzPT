@@ -24,7 +24,8 @@ Godot e escolhe "substituir". Por isso:
   caminho: `res://car.gd`, `res://route_guide.gd`, `res://traffic.gd`, `res://minimap.gd`,
   `res://fly_camera.gd`, `res://street_signs.gd`, `res://traffic_lights.gd`, `res://car_mesh.gd`,
   `res://trams.gd`, `res://quality.gd`, `res://menu.gd`, `res://chelas.json`, `res://terrain.gd`,
-  `res://chelas_alturas.bin`, `res://lisboa_alturas.bin`, `res://pessoas.gd`; pasta `pessoas/`).
+  `res://chelas_alturas.bin`, `res://lisboa_alturas.bin`, `res://pessoas.gd`, `res://objetos.gd`;
+  pastas `pessoas/`, `carros/`, `objetos/` (modelos dela, ficam so no Mac dela)).
 - Ao acabar, dizer em 3-6 linhas: o que mudou, que ficheiros copiar, o que ela deve ver ao
   correr (Cmd + B) e que linha de erro copiar se algo falhar.
 
@@ -109,6 +110,19 @@ Godot e escolhe "substituir". Por isso:
   altura de cada predio (percentil 85 de MDS-MDT, `h_src: lidar`) e de cada arvore ([x, z, h]).
   Baixa: 5114/5173 predios; Chelas: 3577/3751. Ordem: osm_to_json -> alturas.py -> alturas_predios.py
   -> lidar.py. Os .tif ficam no scratchpad (nao vao para o repositorio).
+- MODELOS DELA (recebidos por Google Drive, ficam no scratchpad obj_dl): carros = chevrolet_malibu,
+  daihatsu_ayla (158k tri -> recomendado como meu_carro), lowpoly_generic_suv, off_road/utility
+  (burnout), vaz-2101, generic_town_bus (11 m), toyota_altezza (405k, fora do transito),
+  team_fortress_2 (6 carros num ficheiro -> rejeitado pela proporcao). Objetos = motorcycle,
+  trotinete, trash_can (4 contentores = ecoponto), mail_box, streetlamp, pedestrian_traffic_light,
+  two_piece_manhole_cover, chafariz_ml3, + cityscene_lisbon, lisbon_building, portuguese_palace,
+  torre_de_belem, road_modular, tree_low_poly (nao usados) e Bench.usdz (USDZ nao suportado).
+- `car_mesh.flatten_scene(scene, tamanho, pela_altura, inverter)`: junta as pecas de um .glb numa
+  malha (por material+formato), com tamanho real, centrada e no chao. Usado em traffic.gd (carros
+  4,3 m, "bus" 11 m; rejeita largura > 0,62 x comprimento e > 150k triangulos), car.gd (meu_carro,
+  visto so na camara de fora) e `objetos.gd` (reconhece pelo nome: trotinete, mota, lixo, correio,
+  candeeiro com braco para a estrada, semaforo_peoes, tampa, chafariz; MultiMesh por bloco).
+  city_loader: `obj`, `crossing_spots`, `shop_fronts`, `_place_objects(data)`.
 - Entrega: dizer-lhe para copiar TUDO o que esta no ZIP e substituir (ela nao quer listas longas).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).
