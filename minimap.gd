@@ -94,7 +94,7 @@ func _draw() -> void:
 		if (t[1] as Vector2).distance_to(cp) < lim + 2000.0:
 			_tri(t[0], cp, c, f, r, k, WATER)
 	# predios (so o contorno cheio dos que estao perto; leve)
-	var bld_lim := minf(lim, 450.0)
+	var bld_lim := minf(lim, 450.0) if big else 0.0   # contornos dos predios so no mapa grande
 	for bi in bld_info:
 		if (bi[1] as Vector2).distance_to(cp) > bld_lim:
 			continue

@@ -481,6 +481,11 @@ func _box() -> BoxMesh:
 func _multimesh(mesh: Mesh, mat: Material, transforms: Array[Transform3D]) -> void:
 	if transforms.is_empty():
 		return
+	# Por blocos de 160 m (so se desenham os sinais perto) e sem sombra: antes eram milhares de
+	# sinais desenhados sempre, mesmo a quilometros, e o jogo ficava lentissimo.
+	if loader != null and loader.has_method("_add_multimesh_chunked"):
+		loader.call("_add_multimesh_chunked", mesh, mat, transforms, [], false, 250.0, "chunk_obj")
+		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh

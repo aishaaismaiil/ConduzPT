@@ -11,7 +11,7 @@ extends Node
 ##          nevoeiro volumetrico, TAA, sombras ate 250 m, ve-se ate 1400 m.
 
 const NAMES: Array[String] = ["Baixa", "Média", "Alta", "Ultra"]
-const SCALE: Array[float] = [0.55, 0.75, 1.0, 1.0]
+const SCALE: Array[float] = [0.5, 0.7, 1.0, 1.0]
 const VIEW: Array[float] = [380.0, 600.0, 950.0, 1400.0]
 
 var sun: DirectionalLight3D
@@ -115,7 +115,7 @@ func _process(delta: float) -> void:
 		return
 	# O modo automatico nunca desce abaixo de "Media" (na "Baixa" o jogo fica feio demais);
 	# a "Baixa" so se escolhe a mao com a tecla F.
-	if fps_avg < 22.0 and level > 1:
+	if (fps_avg < 22.0 and level > 1) or (fps_avg < 12.0 and level > 0):
 		low_t += delta
 	else:
 		low_t = 0.0

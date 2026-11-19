@@ -271,7 +271,7 @@ func _physics_process(delta: float) -> void:
 				moving += 1
 		var c0: Dictionary = cars[0]
 		var b0: Node3D = c0["body"]
-		print("[transito] perto (<150 m): ", near_count, " | a andar: ", moving, "/", cars.size(), " | carro 0: pos=", c0["pos"], " corpo=", Vector2(b0.global_position.x, b0.global_position.z), " vel=", snappedf(float(c0["speed"]), 0.1))
+		pass  # print("[transito] perto (<150 m): ", near_count, " | a andar: ", moving, "/", cars.size(), " | carro 0: pos=", c0["pos"], " corpo=", Vector2(b0.global_position.x, b0.global_position.z), " vel=", snappedf(float(c0["speed"]), 0.1))
 	var tram_pos: Array = []
 	var tr_node = guide.get("trams")
 	if tr_node != null:

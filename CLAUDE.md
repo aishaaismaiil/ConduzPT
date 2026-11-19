@@ -201,6 +201,13 @@ Godot e escolhe "substituir". Por isso:
   a_pe.gd: personagem visivel (1.o modelo animado de pessoas/, anda/para/corre), camara por tras, C troca.
   Proxima ronda prometida: visual estilizado (ou prototipo cozy) - ela deixou-me escolher.
 
+- Ronda 16 (ela viu 1 FPS): sinais de street_signs passaram a MultiMesh por blocos (via loader,
+  grupo "chunk_obj", sem sombra, 250 m) - antes eram milhares desenhados sempre; objetos no grupo
+  "chunk_obj" (quality nao lhes mexe), candeeiros 170 m, resto 120 m; candeeiro real ate 16k tri (o dela
+  tem 13,9k) a cada 60 m; mapa redesenha 8x/s e predios so no mapa grande; sem "[transito]" na Saida;
+  Auto desce para Baixa se < 12 FPS. Carro dela: `_paint_body` pinta a carrocaria de preto
+  (`own_car_color`), modelo 10 cm mais baixo, sombra de contacto mais escura.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

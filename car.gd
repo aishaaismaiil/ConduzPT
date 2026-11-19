@@ -34,6 +34,9 @@ const GRIP: float = 7.2
 @export var ground_y: float = 0.3
 @export var manual: bool = true
 @export var wheelbase: float = 2.8
+## Pinta a carrocaria do teu carro real (pasta carros/meu_carro...) desta cor. Preto por defeito.
+@export var paint_own_car: bool = true
+@export var own_car_color: Color = Color(0.06, 0.06, 0.07)
 
 var guide: Node                 # o instrutor (posto pelo city_loader): diz o piso da rua
 var terrain = null              # alturas reais (terrain.gd); sem isso, o chao e plano
@@ -390,6 +393,33 @@ func _arrow(ui: Control, c: Vector2, dir: float, col: Color) -> void:
 	ui.draw_colored_polygon(pts, col)
 
 
+## A carrocaria e a parte do modelo com mais triangulos (tirando vidros e transparencias):
+## escurece-se essa cor (com textura, multiplica; sem textura, troca) e fica com verniz brilhante.
+func _paint_body(mesh: ArrayMesh, col: Color) -> void:
+	var best := -1
+	var best_n := 0
+	for si in range(mesh.get_surface_count()):
+		var m := mesh.surface_get_material(si) as StandardMaterial3D
+		if m == null or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.albedo_color.a < 0.9:
+			continue
+		var n := mesh.surface_get_array_len(si)
+		if n > best_n:
+			best_n = n
+			best = si
+	if best == -1:
+		return
+	var src := mesh.surface_get_material(best) as StandardMaterial3D
+	var m2 := src.duplicate() as StandardMaterial3D
+	if m2.albedo_texture != null:
+		m2.albedo_color = Color(col.r * 2.2, col.g * 2.2, col.b * 2.2)
+	else:
+		m2.albedo_color = col
+	m2.metallic = 0.55
+	m2.roughness = 0.22
+	mesh.surface_set_material(best, m2)
+	print("O teu carro: carrocaria pintada (", m2.resource_name if m2.resource_name != "" else "parte " + str(best), ")")
+
+
 ## Sombra escura e suave mesmo por baixo do carro: "cola" o carro ao chao (nos jogos chama-se
 ## sombra de contacto). Sem ela o carro parece flutuar, sobretudo na camara de fora.
 func _build_contact_shadow() -> void:
@@ -400,7 +430,7 @@ func _build_contact_shadow() -> void:
 			var dy := (float(y) - 31.5) / 31.5
 			var d := sqrt(dx * dx * 1.0 + dy * dy * 1.0)
 			var a := clampf(1.0 - d, 0.0, 1.0)
-			img.set_pixel(x, y, Color(0.0, 0.0, 0.0, a * a * 0.75))
+			img.set_pixel(x, y, Color(0.0, 0.0, 0.0, minf(a * 1.6, 1.0) * 0.85))
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = ImageTexture.create_from_image(img)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -440,9 +470,11 @@ func _load_own_model() -> void:
 		var mesh: ArrayMesh = CarMesh.flatten_cached("res://carros/" + f, 4.4, false, low.contains("inverter"), 400000)
 		if mesh == null:
 			continue
+		if paint_own_car:
+			_paint_body(mesh, own_car_color)
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
-		mi.position.y = -0.05   # as rodas ligeiramente "pousadas" no asfalto (o pneu achata)
+		mi.position.y = -0.1   # as rodas "pousadas" no asfalto (o pneu achata)
 		body.add_child(mi)
 		own_model = mi
 		print("O teu carro: res://carros/", f)

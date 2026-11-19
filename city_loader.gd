@@ -1829,7 +1829,7 @@ func _add_lamps(roads: Array, buildings: Array) -> void:
 					var yaw := atan2(nrm.x * side, nrm.y * side)
 					head_t.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(hp.x, gy + road_height + 4.4, hp.y)))
 				side = -side
-				s += 45.0 if (obj != null and bool(obj.call("has", "candeeiro"))) else 30.0
+				s += 60.0 if (obj != null and bool(obj.call("has", "candeeiro"))) else 30.0
 			carry = s - seg
 	if obj != null and bool(obj.call("has", "candeeiro")):
 		print("Candeeiros (modelo real): ", pole_t.size())
@@ -1879,7 +1879,7 @@ func rng_scale(p: Vector2) -> float:
 
 
 ## Muitas copias do mesmo objeto, separadas por blocos (so os blocos perto sao desenhados).
-func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transform3D], colors: Array, shadows: bool = true, view_dist: float = 350.0) -> void:
+func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transform3D], colors: Array, shadows: bool = true, view_dist: float = 350.0, group: String = "chunk") -> void:
 	var groups: Dictionary = {}
 	for i in range(transforms.size()):
 		var o := transforms[i].origin
@@ -1904,7 +1904,7 @@ func _add_multimesh_chunked(mesh: Mesh, mat: Material, transforms: Array[Transfo
 		mmi.visibility_range_end = view_dist
 		if not shadows:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.add_to_group("chunk")
+		mmi.add_to_group(group)   # "chunk_obj": a qualidade (tecla F) nao lhes aumenta a distancia
 		add_child(mmi)
 
 

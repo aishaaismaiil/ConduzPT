@@ -55,6 +55,7 @@ var arrived_timer: float = 0.0
 var r_was_down: bool = false
 var t_was_down: bool = false
 var j_was_down: bool = false
+var map_t: float = 0.0
 var l_was_down: bool = false
 var cur_street: String = ""        # nome da rua onde estas (aparece no ecra)
 var show_route_line: bool = false   # tecla L: linha do percurso na estrada (por defeito so no mapa)
@@ -762,7 +763,10 @@ func _process(delta: float) -> void:
 	else:
 		minimap.size = Vector2(230.0, 230.0)
 		minimap.position = Vector2(vp.x - 254.0, 18.0)
-	minimap.queue_redraw()
+	map_t -= delta
+	if map_t <= 0.0:
+		map_t = 0.125   # 8 vezes por segundo chega (poupa muito o processador)
+		minimap.queue_redraw()
 	var j_down := Input.is_physical_key_pressed(KEY_J)
 	if j_down and not j_was_down:
 		minimap.set("big", not bool(minimap.get("big")))
