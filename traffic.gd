@@ -95,6 +95,19 @@ func _load_car_models() -> void:
 			_use_model(c["body"], car_models[k], str(model_names[k]))
 
 
+## Bateste neste carro: fica parado uns segundos, empurrado e um pouco rodado (como no GTA).
+func hit(body: Object, push_dir: Vector3, impact: float) -> void:
+	for c in cars:
+		if c["body"] == body:
+			c["stun"] = clampf(impact * 0.5, 2.0, 6.0)
+			c["speed"] = 0.0
+			var off: Vector2 = c.get("off", Vector2.ZERO)
+			off += Vector2(push_dir.x, push_dir.z).normalized() * minf(impact * 0.12, 2.5)
+			c["off"] = off.limit_length(3.0)
+			c["spin"] = float(c.get("spin", 0.0)) + (rng.randf() - 0.5) * minf(impact * 0.06, 0.9)
+			return
+
+
 func _is_bus(nm: String) -> bool:
 	return nm.contains("bus") or nm.contains("autocarro")
 
@@ -117,6 +130,9 @@ func _use_model(body: Node3D, mesh: ArrayMesh, _fname: String) -> void:
 
 
 func _respawn(c: Dictionary) -> void:
+	c["off"] = Vector2.ZERO
+	c["spin"] = 0.0
+	c["stun"] = 0.0
 	var player: Node3D = guide.car
 	var pp := Vector2(player.position.x, player.position.z)
 	var a := -1
@@ -215,7 +231,9 @@ func _place(c: Dictionary, delta: float) -> void:
 	if f == Vector2.ZERO:
 		f = c["dir"]
 	var pos := pa + f * float(c["t"]) + Vector2(-f.y, f.x) * lane_offset
-	var target_yaw := atan2(-f.x, -f.y)
+	var off: Vector2 = c.get("off", Vector2.ZERO)
+	pos += off
+	var target_yaw := atan2(-f.x, -f.y) + float(c.get("spin", 0.0))
 	var yaw: float = target_yaw
 	if delta > 0.0:
 		yaw = lerp_angle(float(c["yaw"]), target_yaw, clampf(delta * 8.0, 0.0, 1.0))
@@ -299,7 +317,19 @@ func _physics_process(delta: float) -> void:
 				if sd < 4.0 and float(c["speed"]) < 0.3:
 					c["stopped_at"] = stopped_key
 					c["stuck"] = 0.0
+		var stun := float(c.get("stun", 0.0))
+		if stun > 0.0:
+			c["stun"] = stun - delta
+			target = 0.0
+		else:
+			# depois da batida volta devagar para a sua faixa
+			var off0: Vector2 = c.get("off", Vector2.ZERO)
+			if off0 != Vector2.ZERO:
+				c["off"] = off0.move_toward(Vector2.ZERO, 0.6 * delta)
+				c["spin"] = move_toward(float(c.get("spin", 0.0)), 0.0, 0.3 * delta)
 		var sp := float(c["speed"])
+		if stun > 0.0:
+			sp = 0.0
 		# acelera ~2 m/s2 (carro normal); trava ate 4 m/s2, ou 8 m/s2 se for preciso parar de repente
 		var dec := 8.0 if target < sp - 4.0 else 4.0
 		sp = move_toward(sp, target, (dec if target < sp else 2.0) * delta)

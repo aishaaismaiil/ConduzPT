@@ -13,6 +13,7 @@ extends Node3D
 const SIDEWALK := 0.15   # altura do passeio acima da estrada (lancil de 15 cm)
 var jgrid: Dictionary = {}   # cruzamentos numa grelha de 20 m (para walk_y)
 var t0: int = 0               # para escrever na Saida quanto tempo demora cada passo
+var water_grid: Dictionary = {}  # grelha de 50 m -> triangulos de agua (rio)
 var road_grid: Dictionary = {}   # grelha de 20 m -> [a, b, meia-largura] de cada troco de rua
 @export var show_ground: bool = true
 ## true = conduzes um carro (W A S D ou setas); false = camara livre
@@ -493,6 +494,14 @@ func _wall(st: SurfaceTool, a: Vector2, b: Vector2, y0: float, y1: float) -> voi
 		_quad(st, Vector3(pa.x, ha + y0, pa.y), Vector3(pb.x, hb + y0, pb.y), Vector3(pb.x, hb + y1, pb.y), Vector3(pa.x, ha + y1, pa.y))
 
 
+## true se o ponto p esta dentro de agua (rio Tejo, lagos) e longe de qualquer rua/ponte.
+func in_water(p: Vector2) -> bool:
+	for t in water_grid.get(Vector2i(floori(p.x / 50.0), floori(p.y / 50.0)), []):
+		if Geometry2D.point_is_inside_triangle(p, t[0], t[1], t[2]):
+			return not on_asphalt(p, 1.0)   # pontes e cais com estrada nao contam
+	return false
+
+
 ## true se o ponto p cai em cima do asfalto de alguma rua (com "margin" metros de folga).
 ## Serve para nao pôr passeios, sinais, candeeiros ou carros estacionados em cima de outra rua
 ## (acontecia muito nas avenidas com as duas faixas separadas).
@@ -609,6 +618,7 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 		if int(road.get("lanes_fw", 1)) >= 2 or int(road.get("lanes_bw", 1)) >= 2:
 			dashed = false   # o eixo vai a linha continua (desenhada com as faixas)
 		var surf := "sett" if str(road.get("surface", "asphalt")) == "sett" else "asphalt"
+		var fast_road: bool = str(road.get("highway", "")) in ["trunk", "trunk_link", "motorway", "motorway_link"]
 		var along := 0.0
 		for i in range(pts.size() - 1):
 			var a := Vector2(pts[i][0], pts[i][1])
@@ -629,7 +639,27 @@ func _add_roads(roads: Array, crossings: Array = []) -> void:
 			var kb0 := Vector2i(roundi(b.x * 10.0), roundi(b.y * 10.0))
 			var ta: float = float(junctions.get(ka0, 0.0))
 			var tb: float = float(junctions.get(kb0, 0.0))
-			if seg_len - ta - tb > 0.6:
+			if fast_road and seg_len - ta - tb > 0.6:
+				# via rapida (2.a Circular, Av. Infante D. Henrique...): rails de protecao em vez de passeio
+				var ra := a + u * ta
+				var rb := b - u * tb
+				for sd in [-1.0, 1.0]:
+					var side_r: Vector2 = nrm * float(sd)
+					var n_r := maxi(int(ceil(ra.distance_to(rb) / 6.0)), 1)
+					for ri in range(n_r):
+						var qa := ra.lerp(rb, float(ri) / float(n_r))
+						var qb := ra.lerp(rb, float(ri + 1) / float(n_r))
+						if on_asphalt((qa + qb) / 2.0 + side_r * (half + 0.6), 0.05):
+							continue
+						var g0: Vector2 = qa + side_r * (half + 0.6)
+						var g1: Vector2 = qb + side_r * (half + 0.6)
+						# faixa ondulada do rail (as duas faces) e um poste a cada bocado
+						# (uma so face: o material desenha os dois lados)
+						_wall(_st("rails", mid), g0, g1, road_height + 0.45, road_height + 0.78)
+						var pq := g0 + side_r * 0.08
+						_wall(_st("curb", mid), pq - u * 0.06, pq + u * 0.06, road_height - 0.05, road_height + 0.7)
+						_wall(_st("curb", mid), pq + u * 0.06 + side_r * 0.1, pq - u * 0.06 + side_r * 0.1, road_height - 0.05, road_height + 0.7)
+			elif seg_len - ta - tb > 0.6:
 				var sa := a + u * ta
 				var sb := b - u * tb
 				var run := sa.distance_to(sb)
@@ -1092,6 +1122,18 @@ func _add_water(tris: Array) -> void:
 	st.set_normal(Vector3.UP)
 	var i := 0
 	while i + 5 < tris.size():
+		# guarda o triangulo numa grelha de 50 m (para saber se o carro caiu a agua)
+		var ta := Vector2(float(tris[i]), float(tris[i + 1]))
+		var tb := Vector2(float(tris[i + 2]), float(tris[i + 3]))
+		var tc := Vector2(float(tris[i + 4]), float(tris[i + 5]))
+		var lo := Vector2(minf(ta.x, minf(tb.x, tc.x)), minf(ta.y, minf(tb.y, tc.y)))
+		var hi := Vector2(maxf(ta.x, maxf(tb.x, tc.x)), maxf(ta.y, maxf(tb.y, tc.y)))
+		for gx in range(floori(lo.x / 50.0), floori(hi.x / 50.0) + 1):
+			for gz in range(floori(lo.y / 50.0), floori(hi.y / 50.0) + 1):
+				var wk := Vector2i(gx, gz)
+				if not water_grid.has(wk):
+					water_grid[wk] = []
+				water_grid[wk].append([ta, tb, tc])
 		st.add_vertex(Vector3(float(tris[i]), 0.22, float(tris[i + 1])))
 		st.add_vertex(Vector3(float(tris[i + 2]), 0.22, float(tris[i + 3])))
 		st.add_vertex(Vector3(float(tris[i + 4]), 0.22, float(tris[i + 5])))

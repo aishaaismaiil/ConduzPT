@@ -44,6 +44,17 @@ var penalty: int = 0            # pontos perdidos por infracoes (o instrutor le 
 var fines_eur: int = 0          # total de multas (euros)
 var stalls: int = 0
 var crash_cooldown: float = 0.0
+var damage: float = 0.0          # 0 a 100 %: com dano o motor perde forca; acima de 60 % deita fumo
+var knock := Vector3.ZERO        # empurrao depois de uma batida (afasta os carros)
+var crash_env: float = 0.0       # som da pancada
+var shake: float = 0.0           # tremor da camara na batida
+var smoke: CPUParticles3D
+var driving: bool = true          # false quando estas a pe (tecla O): o carro ignora as teclas
+var walker: Node3D
+var sink: float = 0.0            # quanto o carro ja afundou na agua (m)
+var in_water: bool = false
+var splash: CPUParticles3D
+var water_env: float = 0.0       # som da agua
 
 var engine_on: bool = false
 var rpm: float = 0.0
@@ -145,6 +156,8 @@ var ph_engine: float = 0.0
 var ph_sub: float = 0.0
 var ph_squeal: float = 0.0
 var ph_horn1: float = 0.0
+var lp_crash: float = 0.0
+var lp_water: float = 0.0
 var ph_horn2: float = 0.0
 var lp_engine: float = 0.0
 var lp_wind: float = 0.0
@@ -175,6 +188,7 @@ func place_at(pos: Vector3, yaw: float) -> void:
 	prev_speed = 0.0
 	steer = 0.0
 	velocity = Vector3.ZERO
+	repair()
 
 
 ## Mostra um aviso no ecra e (se pts > 0) tira pontos.
@@ -604,6 +618,11 @@ func _input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo:
 		return
+	if k.physical_keycode == KEY_O:
+		_toggle_on_foot()
+		return
+	if not driving:
+		return
 	match k.physical_keycode:
 		KEY_I:
 			_toggle_engine()
@@ -701,12 +720,12 @@ func _stall(reason: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	var up := Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
-	var down := Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
-	var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
-	var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
-	clutch = manual and Input.is_physical_key_pressed(KEY_SHIFT)
-	horn = Input.is_physical_key_pressed(KEY_ENTER)
+	var up := driving and (Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
+	var down := driving and (Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))
+	var left := driving and (Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
+	var right := driving and (Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))
+	clutch = driving and manual and Input.is_physical_key_pressed(KEY_SHIFT)
+	horn = driving and Input.is_physical_key_pressed(KEY_ENTER)
 	if guide != null:
 		on_cobbles = str(guide.get("cur_surface")) == "sett"
 
@@ -716,6 +735,9 @@ func _physics_process(delta: float) -> void:
 		brake = move_toward(maxf(brake, 0.3), 1.0, 1.6 * delta)
 	else:
 		brake = 0.0
+	if not driving:
+		brake = 1.0   # a pe: o carro fica travado
+		throttle = 0.0
 
 	# ---- motor e caixa
 	var g_eff := gear
@@ -727,7 +749,7 @@ func _physics_process(delta: float) -> void:
 	var connected := engine_on and g_eff != 0 and not clutch
 	if connected:
 		var ratio: float = GEAR_SPEED[idx]
-		var max_acc: float = GEAR_ACCEL[idx]
+		var max_acc: float = GEAR_ACCEL[idx] * (1.0 - damage / 180.0)   # carro batido anda menos
 		var wheel_rpm := speed * dir_sign / ratio * 1000.0
 		var low_gear := g_eff == 1 or g_eff == -1 or not manual
 		if manual and wheel_rpm < -120.0:
@@ -809,16 +831,19 @@ func _physics_process(delta: float) -> void:
 	var forward := -global_transform.basis.z
 	crash_cooldown = maxf(0.0, crash_cooldown - delta)
 	var speed_before := absf(speed)
-	velocity = forward * speed
+	knock = knock.move_toward(Vector3.ZERO, 9.0 * delta)
+	shake = maxf(0.0, shake - delta * 1.5)
+	velocity = forward * speed + knock
 	move_and_slide()
-	if get_slide_collision_count() > 0 and speed_before > 4.0 and crash_cooldown <= 0.0:
-		crashes += 1
-		crash_cooldown = 1.0
-		pitch_v -= speed_before * 0.04   # pancada
+	var hit_now := false
+	if get_slide_collision_count() > 0 and speed_before > 2.5 and crash_cooldown <= 0.0:
+		_crash(get_slide_collision(0), speed_before)
+		hit_now = true
 	var real_speed := get_real_velocity().dot(forward)
-	if absf(real_speed) < absf(speed):
+	if not hit_now and absf(real_speed) < absf(speed):
 		speed = real_speed
 	_follow_ground()
+	_check_water(delta)
 
 	_suspension(delta)
 	_check_rules(delta, up)
@@ -827,6 +852,162 @@ func _physics_process(delta: float) -> void:
 	var base_fov := 70.0 if driver_view else 72.0
 	var extra := 5.0 if driver_view else 14.0
 	cam.fov = lerpf(cam.fov, base_fov + extra * clampf(absf(speed) / 25.0, 0.0, 1.0), 4.0 * delta)
+	# tremor da camara numa batida
+	cam.h_offset = (randf() - 0.5) * shake * 0.12
+	cam.v_offset = (randf() - 0.5) * shake * 0.12
+
+
+## Batida (como no GTA): os carros afastam-se, o teu fica com dano, ouve-se a pancada
+## e o carro em que bateste fica parado uns segundos (e empurrado).
+func _crash(col: KinematicCollision3D, impact: float) -> void:
+	crashes += 1
+	crash_cooldown = 0.6
+	var n := col.get_normal()
+	n.y = 0.0
+	if n.length() < 0.01:
+		n = global_transform.basis.z
+	n = n.normalized()
+	# ricochete: perde quase toda a velocidade e e empurrado para tras
+	speed = -signf(speed) * impact * 0.18
+	knock = n * impact * 0.45
+	damage = minf(100.0, damage + impact * 2.2)
+	crash_env = clampf(impact / 14.0, 0.25, 1.0)
+	shake = clampf(impact / 18.0, 0.15, 0.8)
+	pitch_v -= impact * 0.05
+	roll_v += (randf() - 0.5) * impact * 0.04
+	var other = col.get_collider()
+	if other != null and guide != null:
+		var tr = guide.get("traffic")
+		if tr != null and tr.has_method("hit"):
+			tr.call("hit", other, -n, impact)
+	if impact > 6.0:
+		warn("Batida! Dano do carro: %d %%" % int(damage), 0)
+	if damage >= 60.0:
+		_start_smoke()
+	if damage >= 100.0 and engine_on:
+		engine_on = false
+		warn("O carro ficou desfeito e o motor parou. (T repoe o carro)", 0)
+
+
+func _start_smoke() -> void:
+	if smoke != null:
+		smoke.amount = int(clampf(damage / 2.0, 20.0, 50.0))
+		return
+	smoke = CPUParticles3D.new()
+	smoke.amount = 30
+	smoke.lifetime = 2.2
+	smoke.local_coords = false
+	smoke.direction = Vector3.UP
+	smoke.spread = 25.0
+	smoke.initial_velocity_min = 0.6
+	smoke.initial_velocity_max = 1.4
+	smoke.gravity = Vector3(0.0, 0.6, 0.0)
+	smoke.scale_amount_min = 0.6
+	smoke.scale_amount_max = 1.6
+	var q := QuadMesh.new()
+	q.size = Vector2(0.7, 0.7)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.35, 0.35, 0.35, 0.45)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	q.material = m
+	smoke.mesh = q
+	smoke.position = Vector3(0.0, 0.9, -1.6)   # capo
+	add_child(smoke)
+
+
+## Tecla O: sair do carro e andar a pe (ou voltar a entrar, se estiveres perto da porta).
+func _toggle_on_foot() -> void:
+	if driving:
+		if absf(speed) > 1.0:
+			warn("Pare o carro antes de sair.", 0)
+			return
+		driving = false
+		handbrake = true
+		walker = CharacterBody3D.new()
+		walker.set_script(load("res://a_pe.gd"))
+		get_parent().add_child(walker)
+		var side := global_transform.basis.x
+		walker.call("start", self, global_position - side * 1.6)
+		warn("Estás a pé. W/S andar, A/D virar, rato para olhar, Shift correr. O perto do carro para entrar.", 0)
+	else:
+		if walker == null:
+			return
+		if walker.global_position.distance_to(global_position) > 4.0:
+			warn("Aproxima-te do carro (menos de 4 m) para entrar.", 0)
+			return
+		walker.queue_free()
+		walker = null
+		driving = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		cam.make_current()
+		warn("De volta ao carro.", 0)
+
+
+## Caiu ao rio? Salpicos, som de agua, o carro trava e vai afundando; o motor morre.
+func _check_water(delta: float) -> void:
+	var loader := get_parent()
+	if loader == null or not loader.has_method("in_water"):
+		return
+	var wet: bool = loader.call("in_water", Vector2(position.x, position.z))
+	if wet and not in_water:
+		in_water = true
+		_splash(clampf(absf(speed) / 8.0, 0.4, 1.5))
+		water_env = 1.0
+		warn("Caiu ao rio! O carro esta a afundar. (T para repor o carro)", 0)
+	if not wet and in_water:
+		in_water = false
+	if in_water:
+		speed = move_toward(speed, 0.0, 9.0 * delta)
+		sink = minf(sink + delta * 0.35, 1.6)
+		if engine_on and sink > 0.4:
+			engine_on = false
+	else:
+		sink = maxf(sink - delta * 2.0, 0.0)
+	# a agua esta a 0,22 m; o carro desce ate ficar meio dentro dela
+	if sink > 0.0:
+		position.y = minf(position.y, 0.22 + ground_y) - sink
+
+
+func _splash(power: float) -> void:
+	if splash == null:
+		splash = CPUParticles3D.new()
+		splash.one_shot = true
+		splash.explosiveness = 0.9
+		splash.lifetime = 1.4
+		splash.local_coords = false
+		splash.direction = Vector3.UP
+		splash.spread = 60.0
+		splash.gravity = Vector3(0.0, -9.8, 0.0)
+		splash.scale_amount_min = 0.3
+		splash.scale_amount_max = 0.9
+		var q := QuadMesh.new()
+		q.size = Vector2(0.5, 0.5)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.85, 0.92, 1.0, 0.7)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		q.material = m
+		splash.mesh = q
+		add_child(splash)
+	splash.amount = int(60.0 * power)
+	splash.initial_velocity_min = 2.0 * power
+	splash.initial_velocity_max = 6.0 * power
+	splash.restart()
+	splash.emitting = true
+
+
+## Repor o carro (tecla T) tambem o arranja.
+func repair() -> void:
+	damage = 0.0
+	sink = 0.0
+	in_water = false
+	knock = Vector3.ZERO
+	if smoke != null:
+		smoke.queue_free()
+		smoke = null
 
 
 ## Segue o relevo: altura do chao e inclinacao (frente/tras e lados) a partir das alturas reais.
@@ -1080,6 +1261,14 @@ func _fill_audio() -> void:
 			ph_horn1 = fmod(ph_horn1 + 410.0 / MIX_RATE, 1.0)
 			ph_horn2 = fmod(ph_horn2 + 512.0 / MIX_RATE, 1.0)
 			out += (sin(ph_horn1 * TAU) + sin(ph_horn2 * TAU)) * 0.5 * horn_amp
+		if water_env > 0.001:
+			lp_water += (rn - lp_water) * 0.2
+			out += lp_water * water_env * 0.6 * on
+			water_env *= 0.99993
+		if crash_env > 0.001:
+			lp_crash += (rn - lp_crash) * 0.05
+			out += (lp_crash * 2.5 + rn * 0.15) * crash_env * on
+			crash_env *= 0.9997
 		if click_env > 0.001:
 			out += rn * click_env * 0.12 * on
 			click_env *= 0.99

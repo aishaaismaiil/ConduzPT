@@ -173,6 +173,16 @@ Godot e escolhe "substituir". Por isso:
   Pessoas: escolhe a animacao mais comprida e escreve-a na Saida (ainda por confirmar).
   Ela pode receber ficheiros soltos por SendUserFile (o repositorio privado da 404 no browser dela).
 
+- Ronda 13: BATIDAS tipo GTA (car.gd `_crash`: ricochete, `knock`, `damage` 0-100 -> menos forca,
+  fumo CPUParticles >= 60 %, motor para a 100 %, som, tremor da camara; `repair()` no T/place_at;
+  traffic.gd `hit()`: carro atingido fica parado (`stun`), empurrado (`off`) e rodado (`spin`)).
+  AGUA: city_loader `water_grid` + `in_water(p)`; car.gd `_check_water` (salpicos, som, afunda, motor
+  morre). A PE: tecla O -> `a_pe.gd` (CharacterBody3D, W/S, A/D, rato, Shift corre, pes no passeio
+  via walk_y); car.gd `driving` false ignora teclas. VIAS RAPIDAS (trunk/motorway): rails em vez de
+  passeios. PLACAS AZUIS: `tools/destinos.py mapa.json osm_bruto.json` junta "dest"/"dest_ref" (tag
+  destination do OSM) as ruas (Chelas: 191); street_signs `_direction_signs` -> painel azul com os
+  destinos reais no inicio de cada ramal.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

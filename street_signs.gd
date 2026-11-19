@@ -123,6 +123,7 @@ func build(roads: Array, h: float) -> void:
 
 	_roundabout_signs(roads)
 	_crossing_signs()
+	_direction_signs(roads)
 	var blue := _mat(Color(0.05, 0.25, 0.62), 0.0)
 	_multimesh(_box(), blue, blue_t)
 	_multimesh(_cyl(1.0, 1.0), blue, blue_disk_t)
@@ -290,6 +291,73 @@ func _crossing_signs() -> void:
 			# o "peao": um traco escuro no meio do triangulo
 			black_t.append(_on_sign(fb, c, face, 0.04, 0.05, 0.2, 0.01, 0.0, -0.06))
 			_count("passadeira")
+
+
+## PLACAS AZUIS DE DIRECAO com os destinos reais (tag "destination" do OSM: "Norte; Aeroporto;
+## 2.a Circular"...), no inicio das saidas e ramais das vias rapidas e antes dos cruzamentos.
+## Ex.: ramal da Av. Marechal Antonio de Spinola -> "A1 | 2.a Circular / Norte / Aeroporto".
+func _direction_signs(roads: Array) -> void:
+	for road in roads:
+		var dest := str(road.get("dest", ""))
+		if dest == "":
+			continue
+		var pts: Array = road["points"]
+		if pts.size() < 2:
+			continue
+		var half: float = float(road["width"]) / 2.0
+		var u := _dir_from(pts, false)
+		var a0 := Vector2(pts[0][0], pts[0][1])
+		var pos := a0 + u * 6.0 + _right(u) * (half + 1.4)
+		if _bad(pos) or not _free(pos, 35.0):
+			continue
+		var lines: Array = []
+		for d in dest.split(";"):
+			var t := str(d).strip_edges()
+			if t != "" and lines.size() < 4:
+				lines.append(t)
+		var ref := str(road.get("dest_ref", "")).replace(";", "  ").to_upper()
+		_blue_panel(pos, -u, lines, ref)
+		_count("placa azul de direcao")
+
+
+func _blue_panel(pos: Vector2, face: Vector2, lines: Array, ref: String) -> void:
+	var n := lines.size() + (1 if ref != "" else 0)
+	var w := 3.0
+	var h := 0.42 * float(n) + 0.3
+	var y := _gh(pos) + road_height + 2.4 + h / 2.0
+	# dois postes
+	var side := Vector2(-face.y, face.x)
+	for sx in [-1.0, 1.0]:
+		var pp: Vector2 = pos + side * (w * 0.4 * float(sx))
+		_pole(pp, 2.4 + h)
+	var fb := _face_basis(face)
+	var c := Vector3(pos.x, y, pos.y)
+	white_t.append(_on_sign(fb, c, face, -0.01, w + 0.08, h + 0.08, 0.04))   # orla branca
+	blue_t.append(_on_sign(fb, c, face, 0.0, w, h, 0.05))
+	var txt := ""
+	if ref != "":
+		txt += ref + "\n"
+	txt += "\n".join(PackedStringArray(lines))
+	for sd in [1.0, -1.0]:
+		if sd < 0.0:
+			continue   # so de frente (atras fica a chapa)
+		var lbl := Label3D.new()
+		lbl.text = txt
+		lbl.font_size = 48
+		lbl.pixel_size = 0.0055
+		lbl.modulate = Color(1, 1, 1)
+		lbl.outline_size = 0
+		lbl.double_sided = false
+		lbl.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		lbl.line_spacing = 2.0
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		lbl.width = (w - 0.3) / lbl.pixel_size
+		lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+		lbl.visibility_range_end = 160.0
+		lbl.position = c + Vector3(face.x, 0.0, face.y) * 0.05
+		lbl.rotation.y = atan2(face.x, face.y)
+		lbl.add_to_group("sign_text")
+		add_child(lbl)
 
 
 ## D4 (rotunda) + B1 (cedencia) a entrada das rotundas.
