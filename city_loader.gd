@@ -234,7 +234,8 @@ var map_cache: Dictionary = {}
 ## Primeiro aparece o menu (mapa, partida, percurso). A cidade so e construida depois.
 func _ready() -> void:
 	var maps: Array = []
-	var known: Array = [["res://chelas.json", "Chelas / Olivais / Marvila"], ["res://lisboa.json", "Baixa / Chiado / Rossio / Cais do Sodré"]]
+	var known: Array = [["res://exame_chelas.json", "Zona do exame - Chelas (recomendado: mais leve e com mais vida)"],
+		["res://chelas.json", "Chelas / Olivais / Marvila (mapa grande)"], ["res://lisboa.json", "Baixa / Chiado / Rossio / Cais do Sodré"]]
 	for m in known:
 		if FileAccess.file_exists(str(m[0])):
 			maps.append({"path": m[0], "name": m[1]})

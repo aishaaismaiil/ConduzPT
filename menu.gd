@@ -3,7 +3,12 @@ extends CanvasLayer
 ## o tipo de percurso e o destino. Depois chama city_loader.start_game().
 
 const MODES: Array = [
-	["exame", "Percurso de exame (rotunda, faixas, cruzamentos e volta à partida)"],
+	["exame", "EXAME de condução (com examinador e relatório: aprovado / reprovado)"],
+	["aula_rotunda", "Aula: rotundas"],
+	["aula_prioridade", "Aula: prioridades (quem vem da direita)"],
+	["aula_stop", "Aula: STOP e cedência"],
+	["aula_subida", "Aula: subidas e descidas"],
+	["aula_faixas", "Aula: escolher a faixa certa"],
 	["ida_volta", "Ida e volta até ao destino escolhido"],
 	["aleatorio", "Percursos aleatórios pela zona"],
 	["livre", "Condução livre (sem percurso, as regras contam na mesma)"],
@@ -40,7 +45,7 @@ func setup(l: Node, m: Array) -> void:
 	margin.add_child(box)
 
 	box.add_child(_label("ConduzPT", 42, Color(1.0, 0.85, 0.2)))
-	box.add_child(_label("Escolhe onde queres conduzir em Lisboa. Ruas, rotundas, semáforos e regras reais.", 18, Color(0.8, 0.85, 0.9)))
+	box.add_child(_label("Prepara o exame de condução nas ruas reais de Lisboa. Faz as aulas (ganha estrelas) e depois o exame.", 18, Color(0.8, 0.85, 0.9)))
 
 	var row := HBoxContainer.new()
 	row.add_child(_label("Mapa:  ", 20, Color.WHITE))
@@ -72,8 +77,16 @@ func setup(l: Node, m: Array) -> void:
 	row2.add_child(_label("Percurso:  ", 20, Color.WHITE))
 	mode_opt = OptionButton.new()
 	mode_opt.add_theme_font_size_override("font_size", 20)
+	var prog := _progress()
 	for md in MODES:
-		mode_opt.add_item(str(md[1]))
+		var t := str(md[1])
+		var key := str(md[0])
+		if key.begins_with("aula_"):
+			var st := int(prog.get(key, 0))
+			t += "   " + ("(%d/3 estrelas)" % st if st > 0 else "(nova)")
+		elif key == "exame" and int(prog.get("exames", 0)) > 0:
+			t += "   (aprovada %d de %d)" % [int(prog.get("aprovado", 0)), int(prog.get("exames", 0))]
+		mode_opt.add_item(t)
 	row2.add_child(mode_opt)
 	box.add_child(row2)
 
@@ -88,6 +101,13 @@ func setup(l: Node, m: Array) -> void:
 
 	map_opt.item_selected.connect(_on_map)
 	_on_map(0)
+
+
+func _progress() -> Dictionary:
+	if not FileAccess.file_exists("user://progresso.json"):
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string("user://progresso.json"))
+	return d if d is Dictionary else {}
 
 
 func _label(t: String, size: int, col: Color) -> Label:

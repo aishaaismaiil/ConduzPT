@@ -208,6 +208,16 @@ Godot e escolhe "substituir". Por isso:
   Auto desce para Baixa se < 12 FPS. Carro dela: `_paint_body` pinta a carrocaria de preto
   (`own_car_color`), modelo 10 cm mais baixo, sombra de contacto mais escura.
 
+- Ronda 17 (ela: "nao da vontade de jogar, cidade vazia, stressante"): plano aceite = zona pequena e
+  viva + aulas e exame. `exame_chelas.json` (tools/recortar.py chelas.json exame_chelas.json -408 -50 900:
+  1,8 x 1,8 km a volta do Centro de Exames; usa o mesmo chelas_alturas.bin) e o 1.o mapa do menu.
+  AULAS (menu MODES aula_rotunda/prioridade/stop/subida/faixas): route_guide `_lesson_path` (250-900 m,
+  `_path_has`), `_finish_lesson` 1-3 estrelas guardadas em user://progresso.json (`load_progress`/
+  `save_progress`; o menu mostra as estrelas). EXAME: `_exam_report` aprovado/reprovado (eliminatorias:
+  vermelho, STOP, sentido proibido, atropelamento, "muito grave", batida; ou > 30 pontos), lista de faltas,
+  `fault_marks` (cruzes vermelhas no mapa). car.gd `faults_log` [{msg, pts, pos}] em warn() com pts > 0.
+  Transito 34 carros, pessoas 16. Jogo cozy: CLAUDE.md proprio enviado para a pasta dela no PC LG.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

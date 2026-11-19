@@ -4,7 +4,7 @@ extends Node3D
 ## MakeHuman e animadas no Mixamo). Sem modelos na pasta, nao aparece ninguem.
 ## Se atropelares alguem: infracao muito grave (multa e pontos), como na vida real.
 
-@export var count: int = 10
+@export var count: int = 16
 
 var guide: Node
 var player: Node3D

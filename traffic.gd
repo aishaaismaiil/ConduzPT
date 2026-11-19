@@ -4,7 +4,7 @@ const CarMesh := preload("res://car_mesh.gd")
 ## os sentidos unicos. Travam se houver um carro (ou tu) a frente.
 ## Sao solidos: se bateres neles, conta como batida.
 
-@export var car_count: int = 28
+@export var car_count: int = 34
 @export var lane_offset: float = 1.8
 
 var guide: Node

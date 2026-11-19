@@ -41,7 +41,19 @@ var going_back: bool = false
 var edge_round: Dictionary = {}   # Vector2i(a, b) -> true se o troco e de uma rotunda
 var edge_tram: Dictionary = {}    # Vector2i(a, b) -> true se tem carris de eletrico
 var edge_hw: Dictionary = {}      # Vector2i(a, b) -> tipo de via do OSM (residential, trunk_link...)
-var traps: Array = []             # ZONAS ARMADILHA do percurso: {pos, text, said}
+var traps: Array = []
+var faults_at_start: int = 0       # faltas que ja havia quando o percurso comecou
+var fault_marks: Array = []        # onde foram as faltas deste percurso (vermelho no mapa)
+var report_label: Label            # relatorio do exame / resultado da aula
+var report_time: float = 0.0
+var lesson_text: String = ""
+const LESSONS: Dictionary = {
+	"aula_rotunda": ["Aula: rotundas", "Nas rotundas: abrande, ceda a passagem a quem já circula, escolha a faixa conforme a saída e ligue o pisca à direita antes de sair."],
+	"aula_prioridade": ["Aula: prioridades", "Nos cruzamentos sem sinais, quem vem da sua direita tem prioridade. Abrande e olhe para a direita."],
+	"aula_stop": ["Aula: STOP e cedência", "No STOP pare completamente antes da linha. Na cedência abrande e ceda a passagem."],
+	"aula_subida": ["Aula: subidas e descidas", "Nas subidas use o travão de mão para arrancar sem descair. Nas descidas use uma mudança baixa."],
+	"aula_faixas": ["Aula: escolher a faixa certa", "Nas avenidas com várias faixas, escolha a faixa a tempo e use o pisca para mudar."],
+}             # ZONAS ARMADILHA do percurso: {pos, text, said}
 var edge_lanes: Dictionary = {}   # Vector2i(a, b) -> numero de faixas nesse sentido
 var lane_warned: bool = false
 var blink_ok: bool = false        # o pisca certo esteve ligado perto da manobra
@@ -241,6 +253,17 @@ func _build_hud() -> void:
 	help_label.text = "H: teclas    J: mapa grande    O: sair/entrar no carro    L: linha do percurso    P: novo percurso    T: repor o carro"
 	_style_label(help_label, 16)
 	add_child(help_label)
+	report_label = Label.new()
+	_style_label(report_label, 20)
+	report_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	report_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 0.88)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(18)
+	report_label.add_theme_stylebox_override("normal", sb)
+	report_label.visible = false
+	add_child(report_label)
 	minimap = Control.new()
 	minimap.set_script(load("res://minimap.gd"))
 	minimap.set("guide", self)
@@ -439,6 +462,15 @@ func _new_route() -> void:
 			best_sd = sd
 			start_name = str(pl["name"])
 
+	faults_at_start = (car.get("faults_log") as Array).size()
+	fault_marks.clear()
+	lesson_text = ""
+	if route_mode.begins_with("aula_"):
+		path = _lesson_path(start_id, route_mode)
+		if not path.is_empty():
+			var ls: Array = LESSONS.get(route_mode, ["Aula", ""])
+			place_name = str(ls[0])
+			lesson_text = str(ls[1])
 	match route_mode:
 		"livre":
 			info_label.text = "Condução livre: explore à vontade.\nAs regras contam na mesma!"
@@ -504,12 +536,151 @@ func _new_route() -> void:
 	_find_traps(path)
 	_draw_route(path)
 	_make_marker(last_pos)
-	if place_name != "":
+	if lesson_text != "":
+		car.call("warn", place_name + ": " + lesson_text, 0)
+		car.set("warn_time", 10.0)
+		_say(lesson_text)
+	elif place_name != "":
 		var from_txt := (" de " + start_name) if start_name != "" else ""
 		car.call("warn", "Novo percurso" + from_txt + " até " + place_name + ".", 0)
 		_say("Vamos" + from_txt + " até " + place_name + ".")
 	else:
 		_say("Novo percurso. Siga as instruções.")
+
+
+# ---------------------------------------------------------------- aulas e exame
+
+## Percurso curto (250-900 m) que passa pelo que a aula treina.
+func _lesson_path(start_id: int, kind: String) -> PackedInt64Array:
+	for attempt in range(300):
+		var cand := rng.randi_range(0, id_to_pos.size() - 1)
+		var dist := id_to_pos[start_id].distance_to(id_to_pos[cand])
+		if dist < 250.0 or dist > 900.0:
+			continue
+		var p := astar.get_id_path(start_id, cand)
+		if p.size() >= 4 and _path_has(p, kind):
+			return p
+	return PackedInt64Array()
+
+
+func _path_has(path: PackedInt64Array, kind: String) -> bool:
+	var stops: Array = map_data.get("stops", [])
+	var signals: Array = map_data.get("signals", [])
+	var n_lanes := 0
+	for j in range(path.size() - 1):
+		var a := int(path[j])
+		var b := int(path[j + 1])
+		var e := Vector2i(a, b)
+		var pa: Vector2 = id_to_pos[a]
+		var pb: Vector2 = id_to_pos[b]
+		match kind:
+			"aula_rotunda":
+				if edge_round.get(e, false):
+					return true
+			"aula_subida":
+				var seg := pa.distance_to(pb)
+				if seg > 15.0 and absf(_gh(pb) - _gh(pa)) / seg > 0.06:
+					return true
+			"aula_stop":
+				for sp in stops:
+					if Vector2(float(sp["pos"][0]), float(sp["pos"][1])).distance_to(pb) < 18.0:
+						return true
+			"aula_faixas":
+				if int(edge_lanes.get(e, 1)) >= 2:
+					n_lanes += 1
+					if n_lanes >= 3:
+						return true
+			"aula_prioridade":
+				if adj[b].size() >= 3 and not edge_round.get(e, false) and str(edge_hw.get(e, "")) in ["residential", "living_street", "unclassified", "service"]:
+					var ruled := false
+					for sg in signals:
+						if Vector2(float(sg[0]), float(sg[1])).distance_to(pb) < 25.0:
+							ruled = true
+							break
+					if not ruled:
+						return true
+	return false
+
+
+## Fim da aula: 1 a 3 estrelas (guardadas) e as faltas que houve.
+func _finish_lesson(faults: int, crashes: int) -> void:
+	var stars := 1
+	if crashes == 0 and faults <= 10:
+		stars = 2
+	if crashes == 0 and faults == 0 and speeding_time < 2.0:
+		stars = 3
+	var prog := load_progress()
+	var best := maxi(int(prog.get(route_mode, 0)), stars)
+	prog[route_mode] = best
+	save_progress(prog)
+	var t := "AULA CONCLUÍDA\n%s\n\n%d de 3 estrelas  (melhor: %d)\n" % [str(LESSONS[route_mode][0]), stars, best]
+	t += _fault_list()
+	if stars < 3:
+		t += "\nPara 3 estrelas: sem faltas, sem batidas e sem excesso de velocidade."
+	t += "\n\nNova aula do mesmo tipo daqui a pouco (P para outra já)."
+	report_label.text = t
+	report_time = 10.0
+	_say("Aula concluída com %d estrelas." % stars)
+
+
+## Fim do exame: relatorio como o do examinador (aprovado / reprovado e as faltas).
+func _exam_report(crashes: int) -> void:
+	var fl: Array = car.get("faults_log")
+	var total := 0
+	var eliminatory := ""
+	for i in range(faults_at_start, fl.size()):
+		var f: Dictionary = fl[i]
+		total += int(f["pts"])
+		var m := str(f["msg"]).to_lower()
+		for w in ["vermelho", "stop", "sentido proibido", "atropel", "muito grave"]:
+			if m.contains(w) and eliminatory == "":
+				eliminatory = str(f["msg"])
+	if crashes > 0 and eliminatory == "":
+		eliminatory = "Provocou um acidente."
+	var passed := eliminatory == "" and total <= 30
+	var t := "RELATÓRIO DO EXAME\n\n"
+	t += ("APROVADO! Parabéns!" if passed else "REPROVADO") + "\n"
+	if eliminatory != "":
+		t += "Falta eliminatória: " + eliminatory + "\n"
+	elif not passed:
+		t += "Demasiadas faltas leves (%d pontos; o máximo é 30).\n" % total
+	t += "\n" + _fault_list()
+	t += "\nAs faltas estão marcadas a vermelho no mapa (J)."
+	report_label.text = t
+	report_time = 25.0
+	_say("Aprovado. Parabéns!" if passed else "Reprovado. Veja o relatório.")
+	var prog := load_progress()
+	prog["exames"] = int(prog.get("exames", 0)) + 1
+	if passed:
+		prog["aprovado"] = int(prog.get("aprovado", 0)) + 1
+	save_progress(prog)
+
+
+func _fault_list() -> String:
+	var fl: Array = car.get("faults_log")
+	if fl.size() <= faults_at_start:
+		return "Sem faltas!"
+	var counts: Dictionary = {}
+	for i in range(faults_at_start, fl.size()):
+		var m := str(fl[i]["msg"])
+		counts[m] = int(counts.get(m, 0)) + 1
+	var t := "Faltas:\n"
+	for m in counts.keys():
+		t += "- " + str(m) + (" (x%d)" % int(counts[m]) if int(counts[m]) > 1 else "") + "\n"
+	return t
+
+
+static func load_progress() -> Dictionary:
+	if not FileAccess.file_exists("user://progresso.json"):
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string("user://progresso.json"))
+	return d if d is Dictionary else {}
+
+
+static func save_progress(d: Dictionary) -> void:
+	var f := FileAccess.open("user://progresso.json", FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(d))
 
 
 ## ZONAS ARMADILHA: os sitios do percurso onde se chumba no exame em Lisboa por nao se
@@ -767,6 +938,17 @@ func _process(delta: float) -> void:
 	if map_t <= 0.0:
 		map_t = 0.125   # 8 vezes por segundo chega (poupa muito o processador)
 		minimap.queue_redraw()
+	if report_time > 0.0:
+		report_time -= delta
+		report_label.visible = true
+		report_label.size = Vector2(minf(vp.x * 0.7, 820.0), 0.0)
+		report_label.position = Vector2((vp.x - report_label.size.x) / 2.0, vp.y * 0.18)
+	else:
+		report_label.visible = false
+	# faltas novas: marca-as no mapa
+	var fl: Array = car.get("faults_log")
+	while fault_marks.size() < fl.size() - faults_at_start:
+		fault_marks.append(fl[faults_at_start + fault_marks.size()]["pos"])
 	var j_down := Input.is_physical_key_pressed(KEY_J)
 	if j_down and not j_was_down:
 		minimap.set("big", not bool(minimap.get("big")))
@@ -871,6 +1053,12 @@ func _process(delta: float) -> void:
 			info_label.text = "Chegou ao destino!\nTempo %d:%02d   Batidas %d   Infrações -%d\n+%d pontos" % [floori(secs / 60.0), secs % 60, crashes, faults, pts]
 			_say("Chegou ao seu destino.")
 			arrived_timer = 7.0
+			if route_mode.begins_with("aula_"):
+				_finish_lesson(faults, crashes)
+				arrived_timer = 10.0
+			elif route_mode == "exame":
+				_exam_report(crashes)
+				arrived_timer = 25.0
 		else:
 			if need != 0 and not blink_ok and int(car.get("blinker")) != need:
 				car.call("warn", "Fez a manobra sem pisca!", 10)

@@ -43,6 +43,7 @@ var terrain = null              # alturas reais (terrain.gd); sem isso, o chao e
 var slope: float = 0.0          # inclinacao da estrada (radianos; positivo = a subir)
 var speed: float = 0.0          # m/s, positivo = para a frente
 var crashes: int = 0
+var faults_log: Array = []      # [{msg, pts, pos}] cada falta que tirou pontos
 var penalty: int = 0            # pontos perdidos por infracoes (o instrutor le isto)
 var fines_eur: int = 0          # total de multas (euros)
 var stalls: int = 0
@@ -200,6 +201,9 @@ func place_at(pos: Vector3, yaw: float) -> void:
 ## Mostra um aviso no ecra e (se pts > 0) tira pontos.
 func warn(msg: String, pts: int) -> void:
 	penalty += pts
+	if pts > 0:
+		# registo das faltas (para o relatorio do exame e as estrelas das aulas)
+		faults_log.append({"msg": msg.split("\n")[0], "pts": pts, "pos": Vector2(position.x, position.z)})
 	warn_label.text = msg + ("   (-%d pontos)" % pts if pts > 0 else "")
 	warn_time = 4.5
 

@@ -143,6 +143,12 @@ func _draw() -> void:
 		draw_circle(tsp, 6.0, Color(1, 1, 1))
 		draw_circle(tsp, 4.5, tc2)
 
+	# faltas deste percurso (cruz vermelha)
+	for fp in guide.get("fault_marks"):
+		var fsp := _to_screen(fp, cp, c, f, r, k)
+		draw_line(fsp - Vector2(6, 6), fsp + Vector2(6, 6), Color(0.9, 0.1, 0.1), 3.0)
+		draw_line(fsp - Vector2(6, -6), fsp + Vector2(6, -6), Color(0.9, 0.1, 0.1), 3.0)
+
 	# carros do transito
 	if guide.traffic != null:
 		for tc in guide.traffic.cars:
