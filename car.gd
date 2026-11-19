@@ -96,6 +96,8 @@ var neutral_t: float = 0.0
 const DRIVER_POS := Vector3(-0.36, 1.24, 0.5)
 var cam: Camera3D
 var driver_view: bool = true
+var view_mode: int = 0           # tecla C: 0 = dentro do carro, 1 = fora (perto), 2 = fora (longe)
+const CHASE := [Vector3(0.0, 3.0, 7.5), Vector3(0.0, 2.2, 5.2), Vector3(0.0, 5.0, 12.5)]
 var look_yaw: float = 0.0
 var shake_t: float = 0.0
 
@@ -450,7 +452,7 @@ func _apply_view() -> void:
 	else:
 		cam.near = 0.3
 		cam.top_level = true
-		cam.global_position = global_transform * Vector3(0.0, 3.0, 7.5)
+		cam.global_position = global_transform * (CHASE[view_mode] as Vector3)
 
 
 func _build_mirror() -> void:
@@ -591,7 +593,7 @@ func _build_hud() -> void:
 		+ "Z / X: pisca esquerdo / direito    Enter: buzina\n" \
 		+ "G: caixa manual / automática\n" \
 		+ "Q / E (manter): olhar para os lados   B: olhar para trás\n" \
-		+ "C: câmara (dentro / atrás do carro)   M: espelho\n" \
+		+ "C: vista (dentro / fora perto / fora longe)   M: espelho   O: sair a pé\n" \
 		+ "V: mostrar também o painel no ecrã    U: som ligado / desligado\n" \
 		+ "F: qualidade dos gráficos (Auto / Baixa / Média / Alta)\n" \
 		+ "P: novo percurso    T: repor o carro na estrada\n\n" \
@@ -651,8 +653,11 @@ func _input(event: InputEvent) -> void:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 			_shift_to(int(k.physical_keycode) - int(KEY_1) + 1)
 		KEY_C:
-			driver_view = not driver_view
+			view_mode = (view_mode + 1) % 3
+			driver_view = view_mode == 0
 			_apply_view()
+			warn_label.text = ["Vista: dentro do carro", "Vista: fora do carro (perto)", "Vista: fora do carro (longe)"][view_mode] + "   (C muda)"
+			warn_time = 1.8
 		KEY_M:
 			mirror_on = not mirror_on
 		KEY_H:
@@ -1105,7 +1110,7 @@ func _process(delta: float) -> void:
 	if driver_view:
 		cam.rotation = Vector3(deg_to_rad(-4.0), look_yaw, 0.0)
 	else:
-		var want := global_transform * Vector3(0.0, 3.0, 7.5)
+		var want := global_transform * (CHASE[view_mode] as Vector3)
 		cam.global_position = cam.global_position.lerp(want, clampf(4.0 * delta, 0.0, 1.0))
 		cam.look_at(global_transform * Vector3(0.0, 1.2, -4.0), Vector3.UP)
 		cam.rotate_object_local(Vector3.UP, look_yaw)
