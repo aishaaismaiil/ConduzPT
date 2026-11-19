@@ -39,7 +39,7 @@ func setup(l: Node, m: Array) -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 40)
+		margin.add_theme_constant_override("margin_" + side, 20)
 	add_child(margin)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
@@ -103,16 +103,27 @@ func setup(l: Node, m: Array) -> void:
 	box.add_child(row3)
 
 	var go := Button.new()
-	go.text = "  Começar a conduzir  "
+	go.text = "  Começar a conduzir  (Enter)  "
 	go.add_theme_font_size_override("font_size", 26)
 	go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	go.pressed.connect(_on_go)
+	# o botao fica logo no topo (com a janela pequena, em baixo ficava escondido)
 	box.add_child(go)
+	box.move_child(go, 2)
 	info = _label("", 16, Color(0.7, 0.75, 0.8))
 	box.add_child(info)
 
 	map_opt.item_selected.connect(_on_map)
 	_on_map(0)
+
+
+var started := false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k != null and k.pressed and not k.echo and (k.physical_keycode == KEY_ENTER or k.physical_keycode == KEY_KP_ENTER):
+		_on_go()
 
 
 func _progress() -> Dictionary:
@@ -132,7 +143,7 @@ func _label(t: String, size: int, col: Color) -> Label:
 
 func _list() -> ItemList:
 	var it := ItemList.new()
-	it.custom_minimum_size = Vector2(380.0, 300.0)
+	it.custom_minimum_size = Vector2(300.0, 120.0)
 	it.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	it.add_theme_font_size_override("font_size", 17)
 	return it
@@ -174,6 +185,9 @@ func _on_map(idx: int) -> void:
 
 
 func _on_go() -> void:
+	if started:
+		return
+	started = true
 	var style := "anime" if style_opt.selected == 1 else "realista"
 	var fs := FileAccess.open("user://estilo.txt", FileAccess.WRITE)   # lembra a escolha
 	if fs != null:
