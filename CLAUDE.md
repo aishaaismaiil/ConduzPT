@@ -124,6 +124,8 @@ Godot e escolhe "substituir". Por isso:
   candeeiro com braco para a estrada, semaforo_peoes, tampa, chafariz; MultiMesh por bloco).
   city_loader: `obj`, `crossing_spots`, `shop_fronts`, `_place_objects(data)`.
 - Entrega: dizer-lhe para copiar TUDO o que esta no ZIP e substituir (ela nao quer listas longas).
+  NUNCA pôr pastas `carros/`, `pessoas/` ou `objetos/` no repositorio: o "Substituir" do Finder
+  apagaria os modelos dela. Instrucoes dos modelos em MODELOS_LEIA-ME.md (raiz).
 - `street_signs.gd` - placas com nomes reais das ruas, sentido proibido, limite 50 (MultiMesh +
   Label3D com visibility_range).
 - `fly_camera.gd` - camara livre (Drive Mode desligado).
