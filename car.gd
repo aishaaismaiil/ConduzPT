@@ -128,6 +128,8 @@ var tail_mat: StandardMaterial3D
 var blink_mat_l: StandardMaterial3D
 var blink_mat_r: StandardMaterial3D
 var wheel_spin: Node3D          # volante
+var cabin: Node3D               # interior feito por codigo (tablier, volante, alavanca...)
+var own_interior := false       # o teu carro real tem interior (nome com "interior")
 var front_wheels: Array[Node3D] = []
 var spinners: Array[Node3D] = []
 var cluster_vp: SubViewport      # o quadrante do tablier e desenhado aqui (como um ecra)
@@ -275,21 +277,23 @@ func _build_interior() -> void:
 	var dash := CarMesh.mat(Color(0.07, 0.07, 0.08), 0.0, 0.85)
 	var grey := CarMesh.mat(Color(0.22, 0.22, 0.24), 0.0, 0.8)
 	var liner := CarMesh.mat(Color(0.55, 0.53, 0.50), 0.0, 0.95)
-	_box(Vector3(1.6, 0.14, 0.5), Vector3(0.0, 0.91, -0.33), dash, body)         # tablier
-	_box(Vector3(0.36, 0.09, 0.16), Vector3(DRIVER_POS.x, 1.04, -0.3), dash, body)  # pala do painel
-	_box(Vector3(1.4, 0.03, 1.0), Vector3(0.0, 1.39, 0.45), liner, body)          # forro do tejadilho
+	cabin = Node3D.new()
+	body.add_child(cabin)
+	_box(Vector3(1.6, 0.14, 0.5), Vector3(0.0, 0.91, -0.33), dash, cabin)         # tablier
+	_box(Vector3(0.36, 0.09, 0.16), Vector3(DRIVER_POS.x, 1.04, -0.3), dash, cabin)  # pala do painel
+	_box(Vector3(1.4, 0.03, 1.0), Vector3(0.0, 1.39, 0.45), liner, cabin)          # forro do tejadilho
 	for sx in [-1.0, 1.0]:
-		_box(Vector3(0.04, 0.42, 1.9), Vector3(0.83 * sx, 0.72, 0.45), grey, body)  # portas
+		_box(Vector3(0.04, 0.42, 1.9), Vector3(0.83 * sx, 0.72, 0.45), grey, cabin)  # portas
 		# pilares da frente, inclinados como o para-brisas
-		var p := _box(Vector3(0.07, 0.8, 0.07), Vector3(0.76 * sx, 1.16, -0.39), dash, body)
+		var p := _box(Vector3(0.07, 0.8, 0.07), Vector3(0.76 * sx, 1.16, -0.39), dash, cabin)
 		p.rotation.x = deg_to_rad(50.0)
-	_box(Vector3(0.24, 0.07, 0.03), Vector3(0.0, 1.33, -0.05), dash, body)       # espelho interior
-	_box(Vector3(0.3, 0.06, 0.6), Vector3(0.0, 0.7, 0.2), grey, body)            # consola
+	_box(Vector3(0.24, 0.07, 0.03), Vector3(0.0, 1.33, -0.05), dash, cabin)       # espelho interior
+	_box(Vector3(0.3, 0.06, 0.6), Vector3(0.0, 0.7, 0.2), grey, cabin)            # consola
 	# Volante
 	var pivot := Node3D.new()
 	pivot.position = Vector3(DRIVER_POS.x, 0.98, -0.1)
 	pivot.rotation_degrees = Vector3(62.0, 0.0, 0.0)
-	body.add_child(pivot)
+	cabin.add_child(pivot)
 	wheel_spin = Node3D.new()
 	pivot.add_child(wheel_spin)
 	var wheel := MeshInstance3D.new()
@@ -305,11 +309,11 @@ func _build_interior() -> void:
 	# Quadrante de instrumentos (desenhado em 2D e posto no tablier, atras do volante)
 	_build_cluster()
 	# Alavanca das mudancas (saida da consola central, inclinada para a condutora)
-	var base := _box(Vector3(0.14, 0.14, 0.03), Vector3(-0.08, 0.86, -0.075), grey, body)
+	var base := _box(Vector3(0.14, 0.14, 0.03), Vector3(-0.08, 0.86, -0.075), grey, cabin)
 	base.rotation.x = deg_to_rad(-20.0)
 	shifter = Node3D.new()
 	shifter.position = Vector3(-0.08, 0.86, -0.06)
-	body.add_child(shifter)
+	cabin.add_child(shifter)
 	_box(Vector3(0.022, 0.16, 0.022), Vector3(0.0, 0.08, 0.0), CarMesh.mat(Color(0.5, 0.5, 0.52), 0.8, 0.3), shifter)
 	var knob := MeshInstance3D.new()
 	var ks := SphereMesh.new()
@@ -342,7 +346,7 @@ func _build_cluster() -> void:
 	# virado para a condutora (a QuadMesh olha para +Z, que e para tras do carro)
 	quad.position = Vector3(DRIVER_POS.x, 1.0, -0.36)
 	quad.rotation.x = deg_to_rad(-15.0)
-	body.add_child(quad)
+	cabin.add_child(quad)
 
 
 ## Desenha o quadrante: velocimetro (esquerda), conta-rotacoes (direita), mudanca,
@@ -481,7 +485,8 @@ func _load_own_model() -> void:
 		mi.position.y = -0.1   # as rodas "pousadas" no asfalto (o pneu achata)
 		body.add_child(mi)
 		own_model = mi
-		print("O teu carro: res://carros/", f)
+		own_interior = low.contains("interior")
+		print("O teu carro: res://carros/", f, "  (interior do modelo: ", own_interior, ")")
 		return
 
 
@@ -504,10 +509,14 @@ func _apply_view() -> void:
 	look_yaw = 0.0
 	# Com o carro real: de fora ve-se o modelo; de dentro, o habitaculo feito por codigo.
 	if own_model != null:
-		own_model.visible = not driver_view
-		body_mesh.visible = driver_view
+		# meu_carro_interior.glb: o modelo tem bancos/tablier/volante -> ve-se tambem por dentro
+		var inside_model := own_interior and driver_view
+		own_model.visible = (not driver_view) or inside_model
+		body_mesh.visible = driver_view and not inside_model
+		if cabin != null:
+			cabin.visible = not inside_model
 		for wp in wheel_pivots:
-			wp.visible = driver_view
+			wp.visible = driver_view and not inside_model
 	if driver_view:
 		cam.top_level = false
 		cam.near = 0.1

@@ -1031,12 +1031,37 @@ func _place_objects(data: Dictionary) -> void:
 		var out: Vector2 = sf[1]
 		var along: Vector2 = sf[2]
 		var cat: String = sf[3]
+		var face := atan2(out.x, out.y)   # virado para a rua
 		if cat == "correios" or k % 23 == 0:
 			var mp := q0 + out * 1.0 - along * 1.4
-			obj.call("add", "correio", Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(mp.x, walk_y(Vector2(mp.x, mp.y)), mp.y)))
+			obj.call("add", "correio", Transform3D(Basis(Vector3.UP, face), Vector3(mp.x, walk_y(Vector2(mp.x, mp.y)), mp.y)))
 		elif k % 3 == 0 and cat in ["cafe", "restaurante", "bar", "loja", "pastelaria"]:
 			var tp := q0 + out * 1.3 + along * 1.6
 			obj.call("add", "trotinete", Transform3D(Basis(Vector3.UP, atan2(-along.x, -along.y) + 0.3), Vector3(tp.x, walk_y(Vector2(tp.x, tp.y)), tp.y)))
+		# esplanadas a porta dos cafes, pastelarias e restaurantes (1 ou 2 mesas)
+		if cat in ["cafe", "pastelaria", "restaurante", "bar"]:
+			for side in ([-1.0, 1.0] if k % 2 == 0 else [0.0]):
+				var ep := q0 + out * 1.5 + along * 2.4 * float(side)
+				if not on_asphalt(ep, 0.6):
+					obj.call("add", "esplanada", Transform3D(Basis(Vector3.UP, face + 0.2 * float(side)), Vector3(ep.x, walk_y(ep), ep.y)))
+		# floreiras encostadas a parede, ao lado da porta
+		if k % 2 == 1 and cat in ["loja", "cafe", "pastelaria", "restaurante", "farmacia", "clinica"]:
+			var fp := q0 + out * 0.55 + along * 1.9
+			obj.call("add", "floreira", Transform3D(Basis(Vector3.UP, face), Vector3(fp.x, walk_y(fp), fp.y)))
+		# bicicletas encostadas a parede
+		if k % 7 == 3:
+			var bkp := q0 + out * 0.5 - along * 2.6
+			obj.call("add", "bicicleta", Transform3D(Basis(Vector3.UP, atan2(-along.x, -along.y)), Vector3(bkp.x, walk_y(bkp), bkp.y)))
+		# papeleiras junto ao lancil
+		if k % 5 == 2:
+			var pp := q0 + out * 1.9 - along * 3.5
+			if not on_asphalt(pp, 0.3):
+				obj.call("add", "papeleira", Transform3D(Basis(Vector3.UP, face), Vector3(pp.x, walk_y(pp), pp.y)))
+		# quiosques de jornais, poucos
+		if k % 41 == 20 and cat in ["loja", "cafe", "pastelaria", "banco"]:
+			var kp := q0 + out * 1.7 + along * 4.0
+			if not on_asphalt(kp, 1.2):
+				obj.call("add", "quiosque", Transform3D(Basis(Vector3.UP, face), Vector3(kp.x, walk_y(kp), kp.y)))
 	# bancos de jardim nos passeios das ruas mais calmas, a cada ~70 m, virados para a rua
 	if bool(obj.call("has", "banco")):
 		var pbx := _building_boxes(data["buildings"])

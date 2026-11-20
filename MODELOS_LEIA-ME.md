@@ -27,3 +27,26 @@ Caminho gratuito:
 Trotinete, mota (motorcycle), caixote do lixo (trash), marco do correio (mail), candeeiro (streetlamp),
 semaforo de peoes (pedestrian_traffic_light), tampa de esgoto (manhole), chafariz (fountain).
 O jogo reconhece-os pelo nome do ficheiro (.glb).
+Novos tipos (ronda 19): banco (bench), floreira (planter/vaso), esplanada (mesa com cadeiras: cafe_table),
+quiosque (kiosk), bicicleta (bicycle), papeleira (litter). O nome do ficheiro tem de conter a palavra,
+ex.: floreira.glb, esplanada.glb, quiosque.glb. Se aparecer virado ao contrario, junta "inverter" ao nome.
+
+## Fazer objetos com IA (Gemini -> 3D -> jogo)
+1. Gemini (gemini.google.com): pedir UMA imagem do objeto sozinho, fundo branco liso, vista de 3/4,
+   sem sombras nem texto. Ex.: "Uma floreira de rua de Lisboa em pedra clara com flores vermelhas,
+   objeto isolado, fundo branco liso, vista de tres quartos, estilo realista, sem texto".
+   Descarregar a imagem.
+2. Imagem -> 3D num destes sites (todos tem plano gratis): Hunyuan3D (3d.hunyuan.tencent.com),
+   Meshy (meshy.ai), Tripo (tripo3d.ai). Carregar a imagem -> "Image to 3D" -> esperar ->
+   descarregar em GLB. Se o site perguntar o numero de poligonos/faces, escolher BAIXO
+   (ate ~10 mil para objetos pequenos).
+3. Mudar o nome do ficheiro (ex.: floreira.glb) e po-lo na pasta objetos. Abrir o jogo: na Saida aparece
+   "Objetos reais: [...]". Se disser que e pesado demais, gerar de novo com menos poligonos.
+4. Ler as regras de cada site: o que podes fazer com os modelos (uso em jogos, creditos).
+
+## Interior do teu carro
+Se o teu carro (carros/meu_carro...) tiver bancos, tablier e volante por dentro, chama-lhe
+meu_carro_interior.glb: na camara de dentro (tecla C) passas a ver o interior do modelo em vez do
+tablier feito por codigo. Se ficar estranho, tira "interior" do nome e volta tudo ao que era.
+(Interiores feitos por IA a partir de uma imagem quase nunca ficam bons; para isto e melhor um carro
+do Sketchfab que diga "interior" na descricao.)

@@ -8,6 +8,13 @@ extends Node3D
 ##   pedestrian_traffic_light ....... semaforos de peoes nas passadeiras com semaforos
 ##   manhole / tampa / esgoto ....... tampas de esgoto no asfalto
 ##   chafariz / fountain ............ substitui os chafarizes feitos por codigo
+##   banco / bench .................. bancos de jardim nos passeios das ruas calmas
+##   floreira / planter / vaso ...... floreiras encostadas as lojas
+##   esplanada / cafe_table / mesa .. mesa com cadeiras a porta dos cafes e restaurantes
+##   quiosque / kiosk ............... quiosques de jornais em algumas esquinas com lojas
+##   bicicleta / bicycle / bike ..... bicicletas encostadas as lojas
+##   papeleira / litter ............. papeleiras pequenas nos passeios
+## (Feitos por ti com IA? Ver "MODELOS_LEIA-ME.md": Gemini -> imagem -> site de 3D -> .glb.)
 ## Cada modelo e "achatado" numa so malha com o tamanho real e desenhado com MultiMesh por bloco.
 
 const CarMesh := preload("res://car_mesh.gd")
@@ -16,12 +23,18 @@ const CarMesh := preload("res://car_mesh.gd")
 const KINDS: Dictionary = {
 	"trotinete": [["trotinete", "scooter"], 1.15, true],
 	"mota": [["motorcycle", "motorbike", "mota", "moto"], 2.1, false],
+	"papeleira": [["papeleira", "litter"], 0.95, true],
 	"lixo": [["trash", "lixo", "ecoponto", "bin", "garbage"], 1.15, true],
 	"correio": [["mail", "correio", "ctt", "postbox"], 1.25, true],
 	"candeeiro": [["streetlamp", "street_lamp", "candeeiro", "lamp"], 4.6, true],
 	"semaforo_peoes": [["pedestrian_traffic_light", "semaforo_peoes", "pedestrian"], 3.0, true],
 	"tampa": [["manhole", "tampa", "esgoto"], 0.7, false],
 	"chafariz": [["chafariz", "fountain"], 6.0, false],
+	"banco": [["banco", "bench"], 1.8, false],
+	"floreira": [["floreira", "planter", "vaso", "flowerpot", "flower_pot"], 1.2, false],
+	"esplanada": [["esplanada", "cafe_table", "mesa", "table"], 1.9, false],
+	"quiosque": [["quiosque", "kiosk"], 3.0, true],
+	"bicicleta": [["bicicleta", "bicycle", "bike"], 1.75, false],
 }
 
 # Maximo de triangulos por tipo: estes objetos aparecem centenas/milhares de vezes na cidade,
@@ -29,6 +42,7 @@ const KINDS: Dictionary = {
 const MAX_TRIS: Dictionary = {
 	"candeeiro": 16000, "lixo": 5000, "correio": 4000, "trotinete": 6000, "mota": 15000,
 	"semaforo_peoes": 4000, "tampa": 800, "chafariz": 60000, "banco": 6000,
+	"papeleira": 3000, "floreira": 6000, "esplanada": 12000, "quiosque": 20000, "bicicleta": 10000,
 }
 
 var meshes: Dictionary = {}       # tipo -> ArrayMesh
