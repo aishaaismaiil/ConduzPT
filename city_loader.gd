@@ -472,6 +472,11 @@ func _setup_layer_materials() -> void:
 		bmf.set_shader_parameter("fac_photo", fph)
 		bmf.set_shader_parameter("has_fphoto", true)
 		bmf.set_shader_parameter("fphoto_size", Vector2(6.6, 4.2) if lat < 38.73 else Vector2(7.0, 6.4))
+	var fz := _tex("fachada_azulejo.jpg")
+	if fz != null:
+		var bmz: ShaderMaterial = layer_mats["buildings"]
+		bmz.set_shader_parameter("fac_azulejo", fz)
+		bmz.set_shader_parameter("has_fazul", true)
 	var az := _tex("azulejo_azul.jpg")
 	var av := _tex("azulejo_verde.jpg")
 	if az != null and av != null:
@@ -1520,6 +1525,8 @@ uniform bool has_azul = false;
 uniform sampler2D fac_photo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_fphoto = false;
 uniform vec2 fphoto_size = vec2(6.6, 4.2);   // metros que a imagem cobre (largura, altura)
+uniform sampler2D fac_azulejo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_fazul = false;
 uniform bool has_relief = false;
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -1624,6 +1631,11 @@ void fragment() {
 		vec3 tinted = pl * base * 1.7;
 		pc = mix(pc, tinted, 0.35 * step(0.25, pl) * (1.0 - step(0.85, pl)));
 		c = mix(c, pc, wall);
+	}
+	// Predios de azulejo: fachada fotografica de azulejos azuis com janelas verdes (Gemini), 1 andar por imagem
+	if (has_fazul && ground < 0.5 && style > 0.2 && style < 0.5) {
+		vec2 zuv = vec2(along / 7.0, -(ry - floor_h) / 4.1);
+		c = mix(c, texture(fac_azulejo, zuv).rgb, wall);
 	}
 	// Predios modernos altos (estilo 0.95): fachada fotografica (ambientCG) por cima do res-do-chao
 	float modern = step(0.9, style);

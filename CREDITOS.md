@@ -15,3 +15,4 @@
 - Modelos 3D em modelos_extra/ (banco, floreira, mesa de esplanada): Poly Haven (polyhaven.com), CC0.
 - calcada_cor/calcada_relevo/azulejo_azul/azulejo_verde: desenhadas por codigo (tools/texturas_codigo.py), sem licenca de terceiros.
 - interior_carro.png, volante.png, calcada_cor/relevo, telhas_cor/normal, fachada_pombalina, fachada_anos70: imagens geradas pela Aisha no Google Gemini (IA) e preparadas por tools/imagens_gemini.py. (As telhas do Poly Haven foram substituidas.)
+- fachada_azulejo.jpg: imagem gerada pela Aisha no Google Gemini (IA).

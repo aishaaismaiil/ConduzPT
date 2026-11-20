@@ -18,6 +18,9 @@ MAPA = {
 	"erajs0": "telhado",
 	"8h89zg8h89zg8h89 (1)": "fachada_a",
 	"8h89zg8h89zg8h89.": "fachada_b",
+	"x8e9sy": "fachada_azulejo",
+	"hjw3sh": "obj_floreira",
+	"qily1z": "obj_quiosque",
 }
 
 
@@ -89,6 +92,25 @@ def main(src, dst):
 		im = seamless(Image.open(found["telhado"]).resize((1024, 1024), Image.LANCZOS))
 		im.save(os.path.join(dst, "telhas_cor.jpg"), quality=90)
 		normal_from_lum(im, 3.0, 2.0).save(os.path.join(dst, "telhas_normal.jpg"), quality=92)
+	if "fachada_azulejo" in found:
+		# fica so a faixa com as janelas (um andar), e as emendas de cima/baixo e dos lados encaixam
+		im = Image.open(found["fachada_azulejo"]).convert("RGB")
+		w, h = im.size
+		band = im.crop((0, int(h * 0.17), w, int(h * 0.81))).resize((1024, 650), Image.LANCZOS)
+		a = np.asarray(band, np.float32)
+		hh, ww = a.shape[:2]
+		# mistura nos bordos com a propria imagem deslocada (so azulejos nos bordos)
+		shx = np.roll(a, ww // 2, 1)
+		x = np.linspace(0, 1, ww)[None, :, None]
+		wx = np.clip(np.minimum(x, 1 - x) / 0.06, 0, 1)
+		a = a * wx + shx * (1 - wx)
+		# em altura: corta uma tira de cima e mistura-a com o fundo (so azulejos), sem fantasmas de janelas
+		k = int(hh * 0.08)
+		top = a[:k].copy()
+		a = a[k:]
+		t = np.linspace(0, 1, k)[:, None, None]
+		a[-k:] = a[-k:] * (1 - t) + top * t
+		Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(os.path.join(dst, "fachada_azulejo.jpg"), quality=90)
 	for k in ("fachada_a", "fachada_b"):
 		if k in found:
 			im = Image.open(found[k]).convert("RGB")

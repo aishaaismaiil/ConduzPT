@@ -248,7 +248,10 @@ Godot e escolhe "substituir". Por isso:
   (`cabin`); painel no ecra quando o interior em imagem esta ligado. city_loader: fachada fotografica
   (`fac_photo`, `has_fphoto`, `fphoto_size`) nos predios estilo 0 e 0.75 acima do res-do-chao; `map_lat` < 38.73
   -> pombalina (Baixa), senao anos 70 (Chelas). calcada/telhas trocadas pelas do Gemini (nscale 0.65).
-  Ela tem NVIDIA build e Meshy; nao encontrou a API key da NVIDIA. Faltam do Gemini: A4 A6 A7, B, C.
+  Ela tem NVIDIA build e Meshy; nao encontrou a API key da NVIDIA. Faltam do Gemini: A6 A7, B (3D), C.
+  Ronda 20b: fachada_azulejo.jpg (faixa de 1 andar, 7.0 x 4.1 m) nos predios estilo 0.35 (`has_fazul`). Imagens
+  dela de floreira (hjw3sh) e quiosque (qily1z) -> ela passa no Meshy (Image to 3D) -> objetos/floreira.glb,
+  quiosque.glb (os dela ganham aos de modelos_extra).
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
