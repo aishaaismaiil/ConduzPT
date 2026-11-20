@@ -30,8 +30,8 @@ const KINDS: Dictionary = {
 	"semaforo_peoes": [["pedestrian_traffic_light", "semaforo_peoes", "pedestrian"], 3.0, true],
 	"tampa": [["manhole", "tampa", "esgoto"], 0.7, false],
 	"chafariz": [["chafariz", "fountain"], 6.0, false],
-	"banco": [["banco", "bench"], 1.8, false],
-	"floreira": [["floreira", "planter", "vaso", "flowerpot", "flower_pot"], 1.2, false],
+	"banco": [["banco", "bench"], 1.5, false],
+	"floreira": [["floreira", "planter", "vaso", "flowerpot", "flower_pot"], 1.0, false],
 	"esplanada": [["esplanada", "cafe_table", "mesa", "table"], 1.9, false],
 	"quiosque": [["quiosque", "kiosk"], 3.0, true],
 	"bicicleta": [["bicicleta", "bicycle", "bike"], 1.75, false],
@@ -42,7 +42,7 @@ const KINDS: Dictionary = {
 const MAX_TRIS: Dictionary = {
 	"candeeiro": 16000, "lixo": 5000, "correio": 4000, "trotinete": 6000, "mota": 15000,
 	"semaforo_peoes": 4000, "tampa": 800, "chafariz": 60000, "banco": 6000,
-	"papeleira": 3000, "floreira": 6000, "esplanada": 12000, "quiosque": 20000, "bicicleta": 10000,
+	"papeleira": 3000, "floreira": 9000, "esplanada": 12000, "quiosque": 20000, "bicicleta": 10000,
 }
 
 var meshes: Dictionary = {}       # tipo -> ArrayMesh

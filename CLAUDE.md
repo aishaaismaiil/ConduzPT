@@ -232,7 +232,11 @@ Godot e escolhe "substituir". Por isso:
   (city_loader `_place_objects` a porta das lojas reais: esplanadas nos cafes, floreiras, bicicletas,
   papeleiras, quiosques raros). car.gd: interior por codigo num no `cabin`; `meu_carro_interior.glb`
   -> `own_interior` mostra o modelo tambem na camara de dentro. Guia Gemini -> Hunyuan3D/Meshy/Tripo ->
-  .glb em MODELOS_LEIA-ME.md. Eu nao consigo usar o Gemini: ela gera e envia (Drive).
+  .glb em MODELOS_LEIA-ME.md. Eu nao consigo usar o Gemini: ela gera e envia (Drive). LISTA_GEMINI.md
+  (pedidos prontos: texturas A, objetos B, carros C, interior 2D D com verde #00FF00 para recortar).
+  modelos_extra/ (no repositorio, CC0 Poly Haven): painted_wooden_bench, planter_box_01,
+  outdoor_table_chair_set_01 (banco/floreira/esplanada aparecem ja sem ela fazer nada). Lag por resolver
+  (pedidos FPS/mapa sem resposta).
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.

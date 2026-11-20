@@ -12,3 +12,4 @@
 - **Carros e pessoas (se adicionados):** ver os ficheiros LEIA-ME nas pastas `carros` e `pessoas`.
 
 - Texturas de relva, calcada, reboco, telhas e betao, e o banco de jardim (painted_wooden_bench): Poly Haven, CC0.
+- Modelos 3D em modelos_extra/ (banco, floreira, mesa de esplanada): Poly Haven (polyhaven.com), CC0.
