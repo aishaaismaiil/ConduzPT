@@ -227,6 +227,13 @@ Godot e escolhe "substituir". Por isso:
   transparentes. Escala 3D Baixa 0.65 / Media 0.8. Ideias seguintes: preencher ruas (floreiras, toldos,
   arvores, pessoas) no mesmo estilo; contornos; personagens VRoid (VRM) se ela quiser.
 
+- Ronda 19 (ela: "falta vontade de jogar", carro de pouca qualidade por dentro e por fora, ruas vazias;
+  quer testar Gemini): objetos.gd tipos novos banco/floreira/esplanada/quiosque/bicicleta/papeleira
+  (city_loader `_place_objects` a porta das lojas reais: esplanadas nos cafes, floreiras, bicicletas,
+  papeleiras, quiosques raros). car.gd: interior por codigo num no `cabin`; `meu_carro_interior.glb`
+  -> `own_interior` mostra o modelo tambem na camara de dentro. Guia Gemini -> Hunyuan3D/Meshy/Tripo ->
+  .glb em MODELOS_LEIA-ME.md. Eu nao consigo usar o Gemini: ela gera e envia (Drive).
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,
