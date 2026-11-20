@@ -200,13 +200,16 @@ void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rough : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_tex = false;
+uniform bool has_albedo = false;
+uniform float nscale = 0.7;
 void fragment() {
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	float close = 1.0 - smoothstep(8.0, 30.0, dist);
 	if (has_tex) {
 		// pedras com relevo (umas mais altas do que outras), visto de perto
-		vec3 tn = texture(tex_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0;
+		vec3 tn = texture(tex_normal, wpos.xz * nscale).rgb * 2.0 - 1.0;
 		vec3 wnn = normalize(vec3(tn.x * close, 1.0, -tn.y * close));
 		NORMAL = normalize((VIEW_MATRIX * vec4(wnn, 0.0)).xyz);
 	}
@@ -222,6 +225,10 @@ void fragment() {
 	vec3 black = vec3(0.17, 0.17, 0.18) * (0.9 + stone * 0.2 * close);
 	vec3 c = mix(white, black, dark);
 	c = mix(c, vec3(0.48, 0.46, 0.42), mortar * 0.6);
+	// calcada desenhada por codigo (tools/texturas_codigo.py): pedras irregulares de calcario
+	if (has_albedo) {
+		c = texture(tex_albedo, wpos.xz * nscale).rgb;
+	}
 	ALBEDO = c;
 	ROUGHNESS = has_tex ? clamp(texture(tex_rough, wpos.xz * 0.7).r * 1.1, 0.4, 1.0) : 0.9;
 }
@@ -442,6 +449,24 @@ func _setup_layer_materials() -> void:
 		cm.set_shader_parameter("tex_normal", cn)
 		cm.set_shader_parameter("tex_rough", _tex("calcada_rugosidade.jpg"))
 		cm.set_shader_parameter("has_tex", true)
+	# calcada desenhada por codigo: cor + relevo que condizem (pedras irregulares, ~5 cm)
+	var ccor := _tex("calcada_cor.jpg")
+	if ccor != null:
+		var cm2: ShaderMaterial = layer_mats["calcada"]
+		cm2.set_shader_parameter("tex_albedo", ccor)
+		cm2.set_shader_parameter("has_albedo", true)
+		cm2.set_shader_parameter("nscale", 0.9)
+		var crel := _tex("calcada_relevo.jpg")
+		if crel != null:
+			cm2.set_shader_parameter("tex_normal", crel)
+			cm2.set_shader_parameter("has_tex", true)
+	var az := _tex("azulejo_azul.jpg")
+	var av := _tex("azulejo_verde.jpg")
+	if az != null and av != null:
+		var bma: ShaderMaterial = layer_mats["buildings"]
+		bma.set_shader_parameter("tex_azul", az)
+		bma.set_shader_parameter("tex_verde", av)
+		bma.set_shader_parameter("has_azul", true)
 	var rn := _tex("reboco_normal.jpg")
 	if rn != null:
 		var bm: ShaderMaterial = layer_mats["buildings"]
@@ -1477,6 +1502,9 @@ uniform bool has_modern = false;
 uniform sampler2D tex_wall_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_roof_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_concrete : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_azul : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_verde : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_azul = false;
 uniform bool has_relief = false;
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -1520,6 +1548,11 @@ void fragment() {
 		float motif = step(0.62, abs(sin(tf.x * 3.1416) * sin(tf.y * 3.1416))) + step(0.85, max(abs(tf.x - 0.5), abs(tf.y - 0.5)) * 2.0);
 		vec3 tiles = mix(vec3(0.90, 0.91, 0.93), vec3(0.18, 0.32, 0.62), clamp(motif, 0.0, 1.0));
 		c = mix(vec3(0.62, 0.68, 0.80), tiles, closeby);
+		// azulejos desenhados (azul e branco, ou verdes vidrados): 14 cm cada, 4 por imagem
+		if (has_azul) {
+			vec2 auv = vec2(along, ry) / 0.56;
+			c = (fract(hb * 3.7) > 0.55) ? texture(tex_verde, auv).rgb : texture(tex_azul, auv).rgb;
+		}
 	}
 	// reboco real (Poly Haven): so o claro/escuro, a cor e a do predio
 	if (has_tex) {

@@ -237,6 +237,10 @@ Godot e escolhe "substituir". Por isso:
   modelos_extra/ (no repositorio, CC0 Poly Haven): painted_wooden_bench, planter_box_01,
   outdoor_table_chair_set_01 (banco/floreira/esplanada aparecem ja sem ela fazer nada). Lag por resolver
   (pedidos FPS/mapa sem resposta).
+- Ronda 19c: ela quer que EU gere as imagens (nao consigo fotos/Gemini). tools/texturas_codigo.py desenha
+  texturas sem costuras (numpy/PIL): calcada (Voronoi) + relevo, calcada_ondas, azulejo azul/verde, telhado.
+  No jogo: CALCADA_SHADER `has_albedo`/`nscale` 0.9 (calcada lisa sem ondas); predios estilo azulejo usam
+  tex_azul/tex_verde (`has_azul`, 14 cm por azulejo, verde se fract(hb*3.7) > 0.55).
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.

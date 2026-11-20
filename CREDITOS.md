@@ -13,3 +13,4 @@
 
 - Texturas de relva, calcada, reboco, telhas e betao, e o banco de jardim (painted_wooden_bench): Poly Haven, CC0.
 - Modelos 3D em modelos_extra/ (banco, floreira, mesa de esplanada): Poly Haven (polyhaven.com), CC0.
+- calcada_cor/calcada_relevo/azulejo_azul/azulejo_verde: desenhadas por codigo (tools/texturas_codigo.py), sem licenca de terceiros.
