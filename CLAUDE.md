@@ -241,6 +241,14 @@ Godot e escolhe "substituir". Por isso:
   texturas sem costuras (numpy/PIL): calcada (Voronoi) + relevo, calcada_ondas, azulejo azul/verde, telhado.
   No jogo: CALCADA_SHADER `has_albedo`/`nscale` 0.9 (calcada lisa sem ondas); predios estilo azulejo usam
   tex_azul/tex_verde (`has_azul`, 14 cm por azulejo, verde se fract(hb*3.7) > 0.55).
+- Ronda 20: IMAGENS DO GEMINI dela (Drive; descarregar com gdown --skip-download para ids + curl
+  drive.usercontent.google.com/download?id=..&confirm=t). tools/imagens_gemini.py: recorta verde, seamless,
+  relevo pela luminancia. car.gd `_build_cockpit`/`_update_cockpit`: interior_carro.png (CanvasLayer 1) +
+  volante.png (roda -steer*13, WHEEL_AT 0.31/0.86) so na camara de dentro; Q/E/B desvanece e volta o 3D
+  (`cabin`); painel no ecra quando o interior em imagem esta ligado. city_loader: fachada fotografica
+  (`fac_photo`, `has_fphoto`, `fphoto_size`) nos predios estilo 0 e 0.75 acima do res-do-chao; `map_lat` < 38.73
+  -> pombalina (Baixa), senao anos 70 (Chelas). calcada/telhas trocadas pelas do Gemini (nscale 0.65).
+  Ela tem NVIDIA build e Meshy; nao encontrou a API key da NVIDIA. Faltam do Gemini: A4 A6 A7, B, C.
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.

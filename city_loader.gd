@@ -236,6 +236,7 @@ void fragment() {
 
 
 var map_cache: Dictionary = {}
+var map_lat: float = 38.75   # latitude do mapa (Baixa < 38.73: fachadas pombalinas)
 
 
 ## Primeiro aparece o menu (mapa, partida, percurso). A cidade so e construida depois.
@@ -269,6 +270,9 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	if data.is_empty():
 		return
 	t0 = Time.get_ticks_msec()
+	var org = data.get("origin", {})
+	if org is Dictionary:
+		map_lat = float((org as Dictionary).get("lat", 38.75))
 	Engine.set_meta("estilo_anime", str(choice.get("style", "realista")) == "anime")
 	print("Estilo grafico: ", "Anime (cel-shading)" if CarMesh.toon_on() else "Realista")
 	obj = Node3D.new()
@@ -455,11 +459,19 @@ func _setup_layer_materials() -> void:
 		var cm2: ShaderMaterial = layer_mats["calcada"]
 		cm2.set_shader_parameter("tex_albedo", ccor)
 		cm2.set_shader_parameter("has_albedo", true)
-		cm2.set_shader_parameter("nscale", 0.9)
+		cm2.set_shader_parameter("nscale", 0.65)
 		var crel := _tex("calcada_relevo.jpg")
 		if crel != null:
 			cm2.set_shader_parameter("tex_normal", crel)
 			cm2.set_shader_parameter("has_tex", true)
+	# fachada fotografica conforme a zona: Baixa (mais a sul) = pombalina; Chelas/Olivais = anos 70
+	var lat := map_lat
+	var fph := _tex("fachada_pombalina.jpg") if lat < 38.73 else _tex("fachada_anos70.jpg")
+	if fph != null:
+		var bmf: ShaderMaterial = layer_mats["buildings"]
+		bmf.set_shader_parameter("fac_photo", fph)
+		bmf.set_shader_parameter("has_fphoto", true)
+		bmf.set_shader_parameter("fphoto_size", Vector2(6.6, 4.2) if lat < 38.73 else Vector2(7.0, 6.4))
 	var az := _tex("azulejo_azul.jpg")
 	var av := _tex("azulejo_verde.jpg")
 	if az != null and av != null:
@@ -1505,6 +1517,9 @@ uniform sampler2D tex_concrete : source_color, filter_linear_mipmap, repeat_enab
 uniform sampler2D tex_azul : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_verde : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_azul = false;
+uniform sampler2D fac_photo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_fphoto = false;
+uniform vec2 fphoto_size = vec2(6.6, 4.2);   // metros que a imagem cobre (largura, altura)
 uniform bool has_relief = false;
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -1599,6 +1614,16 @@ void fragment() {
 			float iron = rail_zone * max(bars * 0.85, top_bar);
 			c = mix(c, vec3(0.05, 0.06, 0.06), iron * wall);
 		}
+	}
+	// Fachada fotografica (Gemini): pombalina na Baixa, anos 70 em Chelas/Olivais. So nos predios
+	// simples e de varandas, acima do res-do-chao; a cor do predio tinge um pouco a imagem.
+	if (has_fphoto && ground < 0.5 && (style < 0.2 || (style > 0.5 && style < 0.9))) {
+		vec2 puv = vec2(along / fphoto_size.x, -(ry - floor_h) / fphoto_size.y);
+		vec3 pc = texture(fac_photo, puv).rgb;
+		float pl = dot(pc, vec3(0.299, 0.587, 0.114));
+		vec3 tinted = pl * base * 1.7;
+		pc = mix(pc, tinted, 0.35 * step(0.25, pl) * (1.0 - step(0.85, pl)));
+		c = mix(c, pc, wall);
 	}
 	// Predios modernos altos (estilo 0.95): fachada fotografica (ambientCG) por cima do res-do-chao
 	float modern = step(0.9, style);

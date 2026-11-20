@@ -130,6 +130,12 @@ var blink_mat_r: StandardMaterial3D
 var wheel_spin: Node3D          # volante
 var cabin: Node3D               # interior feito por codigo (tablier, volante, alavanca...)
 var own_interior := false       # o teu carro real tem interior (nome com "interior")
+var cockpit_layer: CanvasLayer   # interior em imagem (texturas/interior_carro.png) por cima do ecra
+var cockpit_rect: TextureRect
+var cockpit_wheel: TextureRect   # volante em imagem (texturas/volante.png), roda com a direcao
+const COCKPIT_IMG := Vector2(1600.0, 894.0)
+const WHEEL_AT := Vector2(0.31, 0.86)   # centro do volante na imagem (fracao da largura/altura)
+const WHEEL_SIZE := 0.36                # diametro do volante (fracao da largura da imagem)
 var front_wheels: Array[Node3D] = []
 var spinners: Array[Node3D] = []
 var cluster_vp: SubViewport      # o quadrante do tablier e desenhado aqui (como um ecra)
@@ -186,6 +192,7 @@ func _ready() -> void:
 	_build_contact_shadow()
 	_build_camera()
 	_build_mirror()
+	_build_cockpit()
 	_build_hud()
 	_build_sound()
 
@@ -526,6 +533,56 @@ func _apply_view() -> void:
 		cam.near = 0.3
 		cam.top_level = true
 		cam.global_position = global_transform * (CHASE[view_mode] as Vector3)
+
+
+## Interior fotografico (imagens geradas no Gemini, verde recortado por tools/imagens_gemini.py):
+## so na camara de dentro; quando olhas para os lados (Q/E/B) desaparece e ve-se o interior 3D.
+func _build_cockpit() -> void:
+	if own_interior:
+		return
+	if not (ResourceLoader.exists("res://texturas/interior_carro.png") and ResourceLoader.exists("res://texturas/volante.png")):
+		return
+	cockpit_layer = CanvasLayer.new()
+	cockpit_layer.layer = 1   # por baixo dos espelhos (2) e do HUD (3)
+	add_child(cockpit_layer)
+	cockpit_rect = TextureRect.new()
+	cockpit_rect.texture = load("res://texturas/interior_carro.png") as Texture2D
+	cockpit_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cockpit_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	cockpit_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cockpit_layer.add_child(cockpit_rect)
+	cockpit_wheel = TextureRect.new()
+	cockpit_wheel.texture = load("res://texturas/volante.png") as Texture2D
+	cockpit_wheel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cockpit_wheel.stretch_mode = TextureRect.STRETCH_SCALE
+	cockpit_wheel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cockpit_layer.add_child(cockpit_wheel)
+	print("Interior: imagem (texturas/interior_carro.png + volante.png)")
+
+
+## Ajusta o interior em imagem ao tamanho do ecra (cobre tudo, sem deformar) e roda o volante.
+func _update_cockpit(vp: Vector2) -> void:
+	if cockpit_layer == null:
+		return
+	var fade := 1.0 - smoothstep(0.22, 0.45, absf(look_yaw))
+	var on := driver_view and driving and fade > 0.02
+	cockpit_layer.visible = on
+	if cabin != null:
+		cabin.visible = not on
+	if not on:
+		return
+	var k := maxf(vp.x / COCKPIT_IMG.x, vp.y / COCKPIT_IMG.y)
+	var sz := COCKPIT_IMG * k
+	var off := (vp - sz) / 2.0
+	cockpit_rect.position = off
+	cockpit_rect.size = sz
+	cockpit_rect.modulate.a = fade
+	var d := sz.x * WHEEL_SIZE
+	cockpit_wheel.size = Vector2(d, d)
+	cockpit_wheel.pivot_offset = Vector2(d, d) / 2.0
+	cockpit_wheel.position = off + Vector2(sz.x * WHEEL_AT.x, sz.y * WHEEL_AT.y) - Vector2(d, d) / 2.0
+	cockpit_wheel.rotation = -steer * 13.0
+	cockpit_wheel.modulate.a = fade
 
 
 func _build_mirror() -> void:
@@ -1248,7 +1305,10 @@ func _process(delta: float) -> void:
 	blink_mat_r.emission_energy_multiplier = 3.0 if blink_on and blinker == 1 else 0.0
 
 	# ---- painel no ecra (so fora do carro ou com a tecla V: dentro, ve-se o tablier)
-	dash_bg.visible = hud_on_screen or not driver_view
+	_update_cockpit(vp)
+	# com o interior em imagem o tablier 3D esconde-se: o painel (velocidade, mudanca) aparece no ecra
+	var cockpit_on := cockpit_layer != null and cockpit_layer.visible
+	dash_bg.visible = hud_on_screen or not driver_view or cockpit_on
 	dash_bg.position = Vector2(vp.x - 320.0, vp.y - 138.0)
 	var gtxt := "N"
 	if gear == -1:
