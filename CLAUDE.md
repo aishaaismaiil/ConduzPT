@@ -277,3 +277,18 @@ Godot e escolhe "substituir". Por isso:
 3. Prioridades nos cruzamentos (ceder a direita), peoes nas passadeiras, eletricos.
 4. Arte com licenca livre: maos/bracos (Mixamo, conta Adobe gratis) e interior/carro (Sketchfab
    CC-BY) em .glb, que ela tem de descarregar (login). Mais texturas Poly Haven (fachadas, calcada).
+
+## Game jams e ideias de outros jogos (fora do ConduzPT)
+- Godot Wild Jam: PROIBE IA (codigo incluido). Ela pode entrar como writer/game designer/playtester
+  (mensagem em ingles para o #team-up ja feita). GWJ #100 comeca ~11 dez 2026, 21h Lisboa.
+- Jams que aceitam IA (nov 2026): Game Jam 95 (estilo Windows 95, 20 nov-4 dez), Tragedy Jam
+  (narrativa, aceita jogos antigos, ate 21 dez), Tiny Loop Jam, Mauspi Lab #2 (aceita jogos antigos).
+  Plano sugerido: um jogo narrativo/tragico em estilo Win95 ("C:\Mae", explorar o PC de alguem que
+  morreu) para a Game Jam 95 e depois Tragedy Jam. Para jams: HTML/JS (posso testar com Playwright).
+- Ideias de que ela GOSTOU para projetos futuros (2D, browser):
+  - "Sessao": ela e terapeuta; o paciente fala, ela escolhe perguntas/interpretacoes; a causa
+    verdadeira esta escondida no codigo (IA ao vivo opcional, mas o segredo fixo, como Among Liars).
+  - "Vies": cada nivel e uma escolha onde o jogo usa um enviesamento cognitivo (ancoragem,
+    confirmacao, efeito de grupo...) contra o jogador; no fim mostra em quantas armadilhas caiu.
+- Colaboradores: combinar por escrito (de quem e o projeto, papel, creditos/percentagem, o que
+  acontece se sair); testar a pessoa numa jam antes de a convidar para o ConduzPT.
