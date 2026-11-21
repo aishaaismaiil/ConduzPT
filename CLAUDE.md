@@ -261,6 +261,12 @@ Godot e escolhe "substituir". Por isso:
   abrigos de autocarro (mesh por codigo `_box_into`, MultiMesh) nas paragens reais virados para a rua
   (`_nearest_road` pelo road_grid); pessoas recortadas = Sprite3D BILLBOARD_FIXED_Y 1,72 m nas paragens e a
   porta de 1/4 das lojas (90 m). Shader: porta (`has_porta`) em 1/3 das celulas do res-do-chao.
+- FEEDBACK APOS RONDA 21 (capturas): 3-6 FPS mesmo em Baixa; ruas parecem 'papel' (planas, separadores
+  de calcada no meio da estrada, sem relevo); predios repetitivos com grandes paredes cinzentas lisas; poucos
+  sinais; carro dela com manchas pretas (`_paint_body` pinta so partes) ; carros antigos por codigo continuam;
+  interior em imagem: espelhos da imagem nao refletem (os SubViewports antigos aparecem a parte), volante 2D
+  e sem ver a mudanca. Ela disse que o projeto nao esta alinhado com o que imagina e parou. Nao insistir;
+  se voltar: escopo pequeno e feito a mao (ex. um parque/percurso curto) ou outros jogos (C:\SOFIA, Sessao).
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
