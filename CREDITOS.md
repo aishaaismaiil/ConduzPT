@@ -17,3 +17,4 @@
 - interior_carro.png, volante.png, calcada_cor/relevo, telhas_cor/normal, fachada_pombalina, fachada_anos70: imagens geradas pela Aisha no Google Gemini (IA) e preparadas por tools/imagens_gemini.py. (As telhas do Poly Haven foram substituidas.)
 - fachada_azulejo.jpg: imagem gerada pela Aisha no Google Gemini (IA).
 - texturas/recortes/pessoa_*.png, porta_lisboa.jpg, metro_m.png, metro_entrada.png: imagens geradas pela Aisha no Google Gemini (IA), recortadas por tools/recortes.py. Entradas do Metro e paragens: OpenStreetMap (ODbL).
+- versao_25d: carros Sketchfab (CC BY) que a Aisha descarregou: Daihatsu Ayla 2025 (reg henry), Lowpoly Generic SUV, Utility C150 (Super Burnout Revenge SD). Texturas Poly Haven (CC0) e imagens Gemini. three.js (MIT).

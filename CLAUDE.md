@@ -276,6 +276,11 @@ Godot e escolhe "substituir". Por isso:
   peoes nas passadeiras, 18 carros de transito, paragens, Metro, arvores. Regras: vermelho, velocidade, passeio,
   sentido proibido, atropelamento, nao ceder ao peao, batidas; missao = chegar ao Centro de Exames (seta),
   relatorio aprovada/reprovada. Cores sem conversao (LinearEncoding, sem tone mapping) para ficarem saturadas.
+  Ela NAO gostou do low-poly: quer REALISTA 'tipo Civilization VII mas nao so vista de cima' -> versao_25d/
+  conduzpt_realista.html (~14 MB): MeshStandard com texturas (asfalto PH, calcada/fachadas anos70+azulejo/telhas
+  do Gemini, relva PH), ceu em degrade de fim de tarde, sol baixo, base das paredes escurecida (4 m), copas
+  suaves com textura, carro dela = Daihatsu Ayla GLB (frente certa com CAR_FLIP=false), transito SUV/utilitario
+  GLB, pessoas = recortes do Gemini (planos virados para a camara), camaras maquete/atras/perto + zoom.
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
