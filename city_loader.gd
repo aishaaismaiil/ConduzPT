@@ -338,6 +338,7 @@ func start_game(data: Dictionary, choice: Dictionary) -> void:
 	else:
 		_add_fly_camera()
 	_place_objects(data)
+	_add_street_life(data)
 	_tick("objetos")
 	var q := Node.new()
 	q.set_script(load("res://quality.gd"))
@@ -477,6 +478,11 @@ func _setup_layer_materials() -> void:
 		var bmz: ShaderMaterial = layer_mats["buildings"]
 		bmz.set_shader_parameter("fac_azulejo", fz)
 		bmz.set_shader_parameter("has_fazul", true)
+	var pt := _tex("porta_lisboa.jpg")
+	if pt != null:
+		var bmp: ShaderMaterial = layer_mats["buildings"]
+		bmp.set_shader_parameter("tex_porta", pt)
+		bmp.set_shader_parameter("has_porta", true)
 	var az := _tex("azulejo_azul.jpg")
 	var av := _tex("azulejo_verde.jpg")
 	if az != null and av != null:
@@ -1062,6 +1068,192 @@ func _shop_color(cat: String, nm: String) -> Color:
 
 
 ## Poe os objetos reais (pasta objetos) nos sitios certos e desenha-os.
+## Rua mais perto de p: [ponto na berma do eixo, direcao da rua, meia-largura] (ou [] se nao houver).
+func _nearest_road(p: Vector2) -> Array:
+	var gc := Vector2i(floori(p.x / 20.0), floori(p.y / 20.0))
+	var best := INF
+	var res: Array = []
+	for gx in range(gc.x - 2, gc.x + 3):
+		for gz in range(gc.y - 2, gc.y + 3):
+			for sg in road_grid.get(Vector2i(gx, gz), []):
+				var a: Vector2 = sg[0]
+				var b: Vector2 = sg[1]
+				var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+				var d := q.distance_to(p)
+				if d < best and a.distance_to(b) > 0.5:
+					best = d
+					res = [q, (b - a).normalized(), float(sg[2])]
+	return res
+
+
+## Metro (sinal com o M nas entradas reais), paragens de autocarro (abrigo nas paragens reais) e
+## pessoas recortadas das imagens do Gemini (figuras planas paradas nas paragens e a porta das lojas).
+func _add_street_life(data: Dictionary) -> void:
+	# --- sinais do Metro
+	var m_tex := _tex("metro_m.png")
+	var e_tex := _tex("metro_entrada.png")
+	var n_metro := 0
+	if m_tex != null:
+		var face_mat := StandardMaterial3D.new()
+		face_mat.albedo_texture = m_tex
+		face_mat.emission_enabled = true
+		face_mat.emission_texture = m_tex
+		face_mat.emission_energy_multiplier = 0.35
+		var pole_mat := _make_material(Color(0.35, 0.36, 0.38))
+		var ent_mat := StandardMaterial3D.new()
+		if e_tex != null:
+			ent_mat.albedo_texture = e_tex
+		for m in data.get("metro", []):
+			var mp := Vector2(float(m["pos"][0]), float(m["pos"][1]))
+			var y := walk_y(mp)
+			var root := Node3D.new()
+			root.position = Vector3(mp.x, y, mp.y)
+			var nr := _nearest_road(mp)
+			if not nr.is_empty():
+				var dir: Vector2 = nr[1]
+				root.rotation.y = atan2(dir.x, dir.y)
+			add_child(root)
+			var pole := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.06
+			cyl.bottom_radius = 0.07
+			cyl.height = 3.0
+			pole.mesh = cyl
+			pole.position.y = 1.5
+			pole.material_override = pole_mat
+			pole.visibility_range_end = 220.0
+			root.add_child(pole)
+			# cubo de 0.75 m com o M nas 4 faces
+			for i in range(4):
+				var q := MeshInstance3D.new()
+				var qm := QuadMesh.new()
+				qm.size = Vector2(0.75, 0.9)
+				q.mesh = qm
+				q.material_override = face_mat
+				q.rotation.y = float(i) * PI / 2.0
+				q.position = Vector3(sin(float(i) * PI / 2.0) * 0.375, 3.35, cos(float(i) * PI / 2.0) * 0.375)
+				q.visibility_range_end = 220.0
+				root.add_child(q)
+			if e_tex != null:
+				for sd in [-1.0, 1.0]:
+					var plate := MeshInstance3D.new()
+					var pm := QuadMesh.new()
+					pm.size = Vector2(0.6, 0.26)
+					plate.mesh = pm
+					plate.material_override = ent_mat
+					plate.position = Vector3(0.0, 2.7, 0.075 * float(sd))
+					plate.rotation.y = 0.0 if float(sd) > 0.0 else PI
+					plate.visibility_range_end = 120.0
+					root.add_child(plate)
+			n_metro += 1
+	# --- paragens de autocarro: abrigo simples (telhado, costas de vidro fosco, banco, poste)
+	var stops: Array = data.get("bus_stops", [])
+	var shelter_xf: Array[Transform3D] = []
+	var stop_spots: Array = []
+	for bs in stops:
+		var bp := Vector2(float(bs["pos"][0]), float(bs["pos"][1]))
+		var nr2 := _nearest_road(bp)
+		if nr2.is_empty():
+			continue
+		var q0: Vector2 = nr2[0]
+		var rd: Vector2 = nr2[1]
+		var half: float = nr2[2]
+		var side := bp - q0
+		var nrm := Vector2(-rd.y, rd.x)
+		if side.dot(nrm) < 0.0:
+			nrm = -nrm
+		var sp := q0 + nrm * (half + 1.6)
+		if on_asphalt(sp, 0.2):
+			continue
+		var face := atan2(-nrm.x, -nrm.y)   # o abrigo fica virado para a estrada
+		shelter_xf.append(Transform3D(Basis(Vector3.UP, face), Vector3(sp.x, walk_y(sp), sp.y)))
+		stop_spots.append([sp, nrm, rd])
+	if not shelter_xf.is_empty():
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_box_into(st, Vector3(0.0, 2.45, -0.1), Vector3(3.2, 0.08, 1.5), Color(0.25, 0.27, 0.3))
+		_box_into(st, Vector3(0.0, 1.35, -0.8), Vector3(3.2, 2.1, 0.05), Color(0.55, 0.66, 0.72))
+		_box_into(st, Vector3(-1.55, 1.2, -0.1), Vector3(0.08, 2.4, 0.08), Color(0.25, 0.27, 0.3))
+		_box_into(st, Vector3(1.55, 1.2, -0.1), Vector3(0.08, 2.4, 0.08), Color(0.25, 0.27, 0.3))
+		_box_into(st, Vector3(0.0, 0.45, -0.55), Vector3(2.0, 0.06, 0.4), Color(0.45, 0.3, 0.18))
+		_box_into(st, Vector3(1.9, 1.4, 0.4), Vector3(0.06, 2.8, 0.06), Color(0.25, 0.27, 0.3))
+		_box_into(st, Vector3(1.9, 2.6, 0.4), Vector3(0.5, 0.35, 0.04), Color(0.95, 0.78, 0.1))
+		st.generate_normals()
+		var smat := StandardMaterial3D.new()
+		smat.vertex_color_use_as_albedo = true
+		smat.roughness = 0.6
+		smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		CarMesh.style_material(smat)
+		_add_multimesh_chunked(st.commit(), smat, shelter_xf, [], false, 180.0, "chunk_obj")
+	# --- pessoas recortadas (Sprite3D virados para a camara, so na vertical)
+	var faces: Array = []
+	var dir := DirAccess.open("res://texturas/recortes")
+	if dir != null:
+		for f in dir.get_files():
+			if f.to_lower().ends_with(".png"):
+				var tx := _tex("recortes/" + f)
+				if tx != null:
+					faces.append(tx)
+	var n_people := 0
+	if not faces.is_empty():
+		var spots: Array = []
+		for ss in stop_spots:
+			var sp2: Vector2 = ss[0]
+			var nm2: Vector2 = ss[1]
+			var rd2: Vector2 = ss[2]
+			# a espera do autocarro: a frente do abrigo, entre o abrigo e a estrada
+			spots.append(sp2 - nm2 * 0.7 + rd2 * 0.6)
+			spots.append(sp2 - nm2 * 0.5 - rd2 * 1.0)
+		var k := 0
+		for sf in shop_fronts:
+			k += 1
+			if k % 4 == 1:
+				var q1: Vector2 = sf[0]
+				var out1: Vector2 = sf[1]
+				var al1: Vector2 = sf[2]
+				spots.append(q1 + out1 * 1.1 + al1 * (float(k % 3) - 1.0) * 1.5)
+		var seed_i := 0
+		for p in spots:
+			seed_i += 1
+			if seed_i % 2 == 0 and spots.size() > 160:
+				continue
+			var spr := Sprite3D.new()
+			var tex: Texture2D = faces[(seed_i * 7) % faces.size()]
+			spr.texture = tex
+			spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+			spr.shaded = false
+			spr.pixel_size = 1.72 / float(tex.get_height())
+			spr.position = Vector3(p.x, walk_y(p) + 0.86, p.y)
+			spr.visibility_range_end = 90.0
+			spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(spr)
+			n_people += 1
+	print("Metro: ", n_metro, " sinais | Paragens: ", shelter_xf.size(), " | Pessoas recortadas: ", n_people)
+
+
+## Caixa (centro, tamanho) com cor de vertice, para meshes simples feitos por codigo.
+func _box_into(st: SurfaceTool, c: Vector3, sz: Vector3, col: Color) -> void:
+	var h := sz / 2.0
+	var v := [
+		c + Vector3(-h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, -h.z), c + Vector3(h.x, h.y, -h.z), c + Vector3(-h.x, h.y, -h.z),
+		c + Vector3(-h.x, -h.y, h.z), c + Vector3(h.x, -h.y, h.z), c + Vector3(h.x, h.y, h.z), c + Vector3(-h.x, h.y, h.z)]
+	var quads := [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2], [0, 1, 5, 4]]
+	st.set_color(col)
+	for qd in quads:
+		var a: Vector3 = v[qd[0]]
+		var b: Vector3 = v[qd[1]]
+		var cc: Vector3 = v[qd[2]]
+		var d: Vector3 = v[qd[3]]
+		# ordem dos vertices no sentido dos ponteiros do relogio visto de fora (frente no Godot)
+		st.add_vertex(a)
+		st.add_vertex(cc)
+		st.add_vertex(b)
+		st.add_vertex(a)
+		st.add_vertex(d)
+		st.add_vertex(cc)
+
+
 func _place_objects(data: Dictionary) -> void:
 	if obj == null:
 		return
@@ -1527,6 +1719,8 @@ uniform bool has_fphoto = false;
 uniform vec2 fphoto_size = vec2(6.6, 4.2);   // metros que a imagem cobre (largura, altura)
 uniform sampler2D fac_azulejo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_fazul = false;
+uniform sampler2D tex_porta : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool has_porta = false;
 uniform bool has_relief = false;
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -1605,10 +1799,19 @@ void fragment() {
 
 	if (ground > 0.5) {
 		c = mix(stone * 0.9, c, 0.2);
+		// porta antiga de madeira (Gemini) numa em cada tres "lojas" do res-do-chao
+		float is_door = (has_porta && hash(cell + 11.0) < 0.33) ? 1.0 : 0.0;
+		shop *= 1.0 - is_door;
+		signb *= 1.0 - is_door;
 		vec3 shop_glass = mix(vec3(0.03, 0.035, 0.04), vec3(0.45, 0.55, 0.68), 0.15 + 0.5 * fres);
 		c = mix(c, shop_glass, shop * wall);
 		vec3 sign_col = vec3(hash(cell + 3.0), hash(cell + 5.0), hash(cell + 9.0)) * 0.6 + 0.2;
 		c = mix(c, sign_col, signb * wall * step(0.5, h));
+		if (is_door > 0.5) {
+			float door = step(0.3, fx) * step(fx, 0.7) * step(fy, 0.86);
+			vec3 dc = texture(tex_porta, vec2((fx - 0.3) / 0.4, 1.0 - fy / 0.86)).rgb;
+			c = mix(c, dc, door * wall);
+		}
 	} else {
 		c = mix(c, stone, max(frame, cornice) * wall);
 		vec3 w = (h > 0.85) ? shutter : glass;

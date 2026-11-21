@@ -252,6 +252,15 @@ Godot e escolhe "substituir". Por isso:
   Ronda 20b: fachada_azulejo.jpg (faixa de 1 andar, 7.0 x 4.1 m) nos predios estilo 0.35 (`has_fazul`). Imagens
   dela de floreira (hjw3sh) e quiosque (qily1z) -> ela passa no Meshy (Image to 3D) -> objetos/floreira.glb,
   quiosque.glb (os dela ganham aos de modelos_extra).
+- Ronda 21: Atlas (World Labs) gasta creditos por render: desaconselhado; perguntei se exporta o layout em GLB.
+  Meshy so lhe restam 50 creditos -> pessoas pelo Mixamo, objetos pelo Hunyuan3D-2 (HF, gratis).
+  tools/metro_paragens.py mapa.json osm_bruto.json -> data metro (exame 13, chelas 25) e bus_stops (103/320)
+  (osm_bruto = scratchpad chelas/chelas_raw.json). tools/recortes.py: 7 pessoas do Gemini recortadas do fundo
+  (texturas/recortes/pessoa_N.png), porta_lisboa.jpg, metro_m.png, metro_entrada.png. city_loader
+  `_add_street_life`: sinal do Metro (poste + cubo de 4 QuadMesh com o M, placa ENTRADA) nas entradas reais;
+  abrigos de autocarro (mesh por codigo `_box_into`, MultiMesh) nas paragens reais virados para a rua
+  (`_nearest_road` pelo road_grid); pessoas recortadas = Sprite3D BILLBOARD_FIXED_Y 1,72 m nas paragens e a
+  porta de 1/4 das lojas (90 m). Shader: porta (`has_porta`) em 1/3 das celulas do res-do-chao.
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
