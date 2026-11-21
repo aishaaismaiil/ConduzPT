@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConduzPT 2.5D</title>
+<style>
+	html, body { margin: 0; height: 100%; overflow: hidden; background: #a7d8f0; font-family: "Trebuchet MS", system-ui, sans-serif; }
+	canvas { display: block; }
+	.hud { position: fixed; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.55); pointer-events: none; }
+	#tl { left: 18px; top: 14px; }
+	#rua { font-size: 18px; font-weight: bold; }
+	#obj { font-size: 15px; margin-top: 4px; display: flex; align-items: center; gap: 8px; }
+	#seta { width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 22px solid #ffd23f; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.5)); }
+	#br { right: 22px; bottom: 18px; display: flex; align-items: flex-end; gap: 14px; }
+	#vel { font-size: 64px; font-weight: bold; line-height: 0.9; }
+	#kmh { font-size: 16px; text-align: right; }
+	.sinal { width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 7px solid #d22; display: flex; align-items: center; justify-content: center; color: #111; font-weight: bold; font-size: 20px; text-shadow: none; box-sizing: border-box; }
+	#tr { right: 18px; top: 14px; text-align: right; font-size: 15px; }
+	#pontos { font-size: 26px; font-weight: bold; }
+	#faltas { list-style: none; padding: 0; margin: 6px 0 0; font-size: 14px; max-width: 360px; }
+	#faltas li { background: rgba(0,0,0,0.35); padding: 3px 8px; border-radius: 6px; margin-top: 4px; }
+	#toast { left: 50%; top: 18%; transform: translateX(-50%); font-size: 24px; font-weight: bold; opacity: 0; transition: opacity 0.4s; text-align: center; }
+	#ajuda { left: 18px; bottom: 14px; font-size: 13px; opacity: 0.9; }
+	.ecra { position: fixed; inset: 0; background: rgba(20, 40, 60, 0.55); display: flex; align-items: center; justify-content: center; }
+	.cartao { background: #fffaf0; color: #223; border-radius: 18px; padding: 26px 30px; max-width: 520px; box-shadow: 0 20px 60px rgba(0,0,0,0.35); }
+	.cartao h1 { margin: 0 0 4px; font-size: 34px; }
+	.cartao h1 span { color: #d8432f; }
+	.cartao p, .cartao li { line-height: 1.5; }
+	.cartao button { margin-top: 12px; font: inherit; font-size: 18px; font-weight: bold; background: #d8432f; color: #fff; border: 0; border-radius: 12px; padding: 12px 22px; cursor: pointer; }
+	.teclas { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 15px; }
+	kbd { background: #eee; border: 1px solid #bbb; border-bottom-width: 3px; border-radius: 5px; padding: 1px 6px; font-family: inherit; }
+	.fonte { font-size: 12px; color: #667; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="hud" id="tl"><div id="rua"></div><div id="obj"><div id="seta"></div><span>Centro de Exames · <b id="dist"></b></span></div></div>
+<div class="hud" id="tr">Pontos perdidos<div id="pontos">0</div><ul id="faltas"></ul></div>
+<div class="hud" id="br"><div class="sinal"><span id="lim">50</span></div><div><div id="vel">0</div><div id="kmh">km/h</div></div></div>
+<div class="hud" id="toast"></div>
+<div class="hud" id="ajuda"><kbd>C</kbd> câmara · <kbd>R</kbd> repor · <kbd>M</kbd> som</div>
+
+<div class="ecra" id="intro"><div class="cartao">
+	<h1>Conduz<span>PT</span> 2.5D</h1>
+	<p>Chelas, Lisboa: ruas, prédios, semáforos, passadeiras, paragens e relevo <b>reais</b>.</p>
+	<p><b>Missão:</b> conduz até ao <b>Centro de Exames</b> (segue a seta amarela) sem faltas. Respeita os semáforos, os limites, os peões nas passadeiras e os sentidos proibidos.</p>
+	<div class="teclas">
+		<span><kbd>W</kbd> <kbd>↑</kbd></span><span>acelerar</span>
+		<span><kbd>S</kbd> <kbd>↓</kbd></span><span>travar / marcha-atrás</span>
+		<span><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></span><span>virar</span>
+		<span><kbd>Espaço</kbd></span><span>travão de mão</span>
+		<span><kbd>C</kbd></span><span>mudar a câmara (perto / longe / baixa)</span>
+	</div>
+	<button id="go">Começar</button>
+	<div class="fonte">Demo. Dados © OpenStreetMap contributors (ODbL) · relevo LiDAR DGT · motor three.js (MIT)</div>
+</div></div>
+<div class="ecra" id="fim" style="display:none"><div class="cartao"><div id="fimTxt"></div><button id="again">Jogar outra vez</button></div></div>
+
+<script>/*THREE*/</script>
+<script>/*MAPA*/</script>
+<script>/*JOGO*/</script>
+</body>
+</html>

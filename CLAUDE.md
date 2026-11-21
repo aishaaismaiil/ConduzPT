@@ -268,6 +268,15 @@ Godot e escolhe "substituir". Por isso:
   e sem ver a mudanca. Ela disse que o projeto nao esta alinhado com o que imagina e parou. Nao insistir;
   se voltar: escopo pequeno e feito a mao (ex. um parque/percurso curto) ou outros jogos (C:\SOFIA, Sessao).
 
+- NOVA DIRECAO (nov 2026): ela pediu uma versao "2D mas nao completamente" e escolheu o estilo C
+  (vista de cima inclinada, LOW-POLY COLORIDO, tipo Art of Rally). Feita em HTML/three.js r128 num ficheiro
+  unico (`versao_25d/conduzpt_25d.html`, ~750 KB, three embutido) - EU consigo testar com Playwright (swiftshader).
+  Dados reais da zona do exame (raio 400 m do Centro de Exames): ruas com passeios/lancis/marcas/zebras,
+  predios extrudidos com janelas (textura canvas) e telhados de 4 aguas, relevo LiDAR, 23 semaforos com 2 fases,
+  peoes nas passadeiras, 18 carros de transito, paragens, Metro, arvores. Regras: vermelho, velocidade, passeio,
+  sentido proibido, atropelamento, nao ceder ao peao, batidas; missao = chegar ao Centro de Exames (seta),
+  relatorio aprovada/reprovada. Cores sem conversao (LinearEncoding, sem tone mapping) para ficarem saturadas.
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,
