@@ -281,6 +281,13 @@ Godot e escolhe "substituir". Por isso:
   do Gemini, relva PH), ceu em degrade de fim de tarde, sol baixo, base das paredes escurecida (4 m), copas
   suaves com textura, carro dela = Daihatsu Ayla GLB (frente certa com CAR_FLIP=false), transito SUV/utilitario
   GLB, pessoas = recortes do Gemini (planos virados para a camara), camaras maquete/atras/perto + zoom.
+  Ela: 'predios com imagens parecem papel' + mandou imagens do Civilization VI/VII (denso, quente, relevo marcado).
+  -> predios3d.js (inserido no jogo_real.js): predios em 3D de verdade estilo Chelas 60-80: reboco PH tingido,
+  janelas recuadas (ombreiras, vidro, estore, caixilho, peitoril), varandas (laje + guarda = painel com textura de
+  barras alphaTest) ou marquises, roupa, vasos, parabolicas, AC, montras com letreiro/toldo, porta com pala,
+  cornija, platibanda, casa das maquinas; casas < 9 m com telhado de 4 aguas com beiral. Blocos de 120 m e LOD
+  (perto < 200 m: detalhe ~410k tri; longe: parede com janelas desenhadas). shadowSide DoubleSide nas paredes/vidro.
+  Proximo pedido possivel: mais densidade (arbustos, campos), cores mais quentes, relevo exagerado.
 
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
