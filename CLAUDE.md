@@ -289,6 +289,15 @@ Godot e escolhe "substituir". Por isso:
   (perto < 200 m: detalhe ~410k tri; longe: parede com janelas desenhadas). shadowSide DoubleSide nas paredes/vidro.
   Proximo pedido possivel: mais densidade (arbustos, campos), cores mais quentes, relevo exagerado.
 
+- **JOGO3D (dez 2026, versao ATUAL, substitui versao_25d)**: `jogo3d/ConduzPT.html` (~30 MB, 1 ficheiro, abre com duplo clique, sem rede).
+  Codigo em `jogo3d/src/` (1_base, 2_mundo, 3_edificios, 4_carro, 5_vida, 6_jogo, pagina.html), assets em `jogo3d/assets/`, ferramentas em
+  `jogo3d/tools/`. Reconstruir: `cd jogo3d && python3 tools/construir.py assets assets/three ConduzPT.html assets/fundo.webp`. three.js r128
+  (InstancedMesh.setColorAt ANTES de count = 0). Duas zonas (exame.bin, baixa.bin, feitas por tools/mapa.py a partir dos .json + LiDAR); modos
+  exame/aula/livre; camaras condutor/atras/maquete/cima. Carro dela: tools/carro.py (Ayla + tablier novo; o corte do forro da porta usa raycast
+  para nao furar a chapa). Feitos a mao: Arco da Rua Augusta, arcadas do Terreiro do Paco, portico do D. Maria II. Testes: `?teste&percurso=N&q=baixa`
+  e `passo(1/30)` no Playwright. NAO exato: fachadas sao do estilo da zona, nao copia de cada predio (faltam fotos). FPS no Mac dela por medir (tecla I).
+  Ideias: ortofotos DGT 25 cm (folhas 431-1 a 431-4, login na CDD) para o chao; mais monumentos (Se, Santa Justa, Carmo).
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

@@ -11,3 +11,8 @@ data_*/
 
 # Dados brutos do OpenStreetMap (grandes; gera-se com tools/osm_to_json.py)
 *.osm
+
+# versao 3D: ficheiros de trabalho
+versao_25d/three_dl/
+versao_25d/assets/pessoa_*.png
+__pycache__/
