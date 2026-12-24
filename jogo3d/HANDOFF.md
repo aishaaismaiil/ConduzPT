@@ -47,7 +47,7 @@ W A S D ou setas: conduzir. C: vista. Z / X / V: piscas. Q / E / B: olhar. Espa�
 ## 3. As respostas dela ao teste de 23 de dezembro e o que foi feito
 | Queixa | Feito | Estado |
 |---|---|---|
-| 1. Não anda fluido | Menos para desenhar (Rua da Prata: 307 para 226 desenhos, cerca de 1010 mil para 666 mil triângulos), blocos abertos aos poucos, resolução que se ajusta | **FPS no Mac dela por medir** |
+| 1. Não anda fluido | Menos para desenhar (Rua da Prata: 307 para 226 desenhos, cerca de 1010 mil para 666 mil triângulos; medido em pontos diferentes da mesma rua, por isso é só uma indicação), blocos abertos aos poucos, resolução que se ajusta | **FPS no Mac dela por medir** |
 | 2. Vira demais; atraso a arrancar e travar | Toque de 0,3 s a 50 km/h: 10,3° para 2,0°. Arranque (até 2 km/h): 0,27 s para 0,13 s. 0 a 30 km/h: 2,8 s para 1,7 s | Medido aqui; sensação por confirmar |
 | 3. Espelhos não enchem, rua desfocada | Vidros medidos no modelo; os três enchem a moldura | Visto em captura ampliada |
 | 4. Ruas sem estrada ou onde não se entra | Mapa refeito; Rua do Alecrim já dá | Centro: 117 de 3733 troços ainda sem estrada |
