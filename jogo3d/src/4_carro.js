@@ -10,7 +10,26 @@ async function fazCarro() {
         else if (n === 'plastico') { m.roughness = .55; esc(m); } else if (n === 'farol_tras') { matTras = m; m.emissive = new THREE.Color(1, .05, .03); m.emissiveMap = m.map; m.emissiveIntensity = .1; m.roughness = .15; } else if (n === 'farol_frente') { matFrente = m; m.roughness = .1; m.emissive = new THREE.Color(1, 1, .95); m.emissiveMap = m.map; m.emissiveIntensity = .12; }
         else if (n === 'vidro') { o.material = new THREE.MeshStandardMaterial({ color: 0x0c1212, transparent: true, opacity: .20, roughness: .04, metalness: 0, envMapIntensity: 1.6, depthWrite: false, side: THREE.FrontSide }); o.renderOrder = 5; pecas.vidro = o; } else if (n === 'roda') m.roughness = .5; else if (/tablier|pele|borr|alcat/.test(n)) { m.envMapIntensity = .45; if (n !== 'cromado') m.color.multiplyScalar(1.25); } });
     const tela = (w, h, nm) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; pecas[nm].material = new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); pecas[nm].castShadow = false; return [c.getContext('2d'), t]; };[quadC, quadT] = tela(640, 252, 'quadrante');[ecrC, ecrT] = tela(480, 270, 'ecra');
-    for (const [n, w, h, f, yw, inc] of [['espelho_c', 384, 96, 15, 0, 0], ['espelho_e', 192, 160, 22, .24, -.05], ['espelho_d', 192, 160, 22, -.24, -.05]]) { const rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter }); rt.texture.encoding = THREE.sRGBEncoding; rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping; rt.texture.repeat.set(-1, -1); rt.texture.offset.set(1, 1); const c = new THREE.PerspectiveCamera(f, w / h, .15, 260), o = pecas[n]; o.material = new THREE.MeshBasicMaterial({ map: rt.texture, toneMapped: false }); o.castShadow = false; espelhos.push({ rt, c, o, yw, inc, n }); }
+    for (const [n, w, h, f, yw, inc] of [['espelho_c', 512, 160, 19, 0, -.03], ['espelho_e', 288, 216, 34, .24, -.06], ['espelho_d', 288, 216, 34, -.24, -.06]]) { const rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter }); rt.texture.encoding = THREE.sRGBEncoding; rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping; rt.texture.repeat.set(-1, 1); rt.texture.offset.set(1, 0); const c = new THREE.PerspectiveCamera(f, w / h, .15, 260), o = pecas[n];
+        // geometria nova com a forma real da moldura (nao um retangulo escalado):
+        // central = retangulo largo de cantos redondos; laterais = trapezio arredondado,
+        // mais baixo no lado de fora. UV 0-1 sobre a forma: sem faixas brancas nem quadrados.
+        o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox, W0 = bb.max.x - bb.min.x, H0 = bb.max.y - bb.min.y;
+        const W = n === 'espelho_c' ? W0 * 1.10 : W0 * 1.14, H = n === 'espelho_c' ? H0 * 1.22 : H0 * 1.10, r = Math.min(W, H) * (n === 'espelho_c' ? .34 : .30);
+        const fora = n === 'espelho_e' ? -1 : 1; // lado exterior do espelho lateral
+        const sh = new THREE.Shape(), x0 = -W / 2, x1 = W / 2, yT = H / 2, yB = -H / 2;
+        const yTo = n === 'espelho_c' ? yT : yT - H * .20, yBo = n === 'espelho_c' ? yB : yB + H * .10;
+        const cTL = fora < 0 ? yTo : yT, cTR = fora > 0 ? yTo : yT, cBL = fora < 0 ? yBo : yB, cBR = fora > 0 ? yBo : yB;
+        sh.moveTo(x0 + r, cBL); sh.lineTo(x1 - r, cBR); sh.quadraticCurveTo(x1, cBR, x1, cBR + r);
+        sh.lineTo(x1, cTR - r); sh.quadraticCurveTo(x1, cTR, x1 - r, cTR);
+        sh.lineTo(x0 + r, cTL); sh.quadraticCurveTo(x0, cTL, x0, cTL - r);
+        sh.lineTo(x0, cBL + r); sh.quadraticCurveTo(x0, cBL, x0 + r, cBL);
+        const geo = new THREE.ShapeGeometry(sh, 10), pos = geo.attributes.position, uv = geo.attributes.uv;
+        for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - x0) / W, (pos.getY(i) - yB) / H);
+        geo.translate((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, n === 'espelho_c' ? bb.min.z - .002 : bb.max.z + .0015);
+        o.geometry.dispose(); o.geometry = geo; o.scale.set(1, 1, 1);
+        o.material = new THREE.MeshBasicMaterial({ map: rt.texture, toneMapped: false, side: THREE.DoubleSide });
+        o.castShadow = false; const centro = new THREE.Vector3((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2); espelhos.push({ rt, c, o, yw, inc, n, centro }); }
     for (const [x, z] of [[.80, 1.42], [-.80, 1.42], [.80, -1.72], [-.80, -1.72]]) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: brilho(), color: 0xff8a00, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.setScalar(.55); s.position.set(x, .78, z); s.visible = false; corpo.add(s); luzP.push(s); }
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 4.7), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: texTela(64, 128, (g, w, h) => { g.filter = 'blur(7px)'; g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(13, 15, w - 26, h - 30); }), polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -8 })); sh.rotation.x = -PI / 2; sh.position.y = .03; carro.add(sh); pecas.sombra = sh;
     pecas.volante0 = pecas.volante; for (const n of ['fe', 'fd', 'te', 'td']) { const r = pecas['roda_' + n], g = new THREE.Group(); g.position.copy(r.position); r.parent.add(g); g.add(r); r.position.set(0, 0, 0); r.rotation.order = 'YXZ'; pecas['g_' + n] = g; pecas['y_' + n] = g.position.y; }
@@ -18,15 +37,16 @@ async function fazCarro() {
 let _br; function brilho() { return _br || (_br = texTela(64, 64, g => { const q = g.createRadialGradient(32, 32, 1, 32, 32, 32); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(.3, 'rgba(255,255,255,.4)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); })); }
 const espelhos = []; let iEsp = 0;
 function verEspelhos(fr) { // um espelho de cada vez, para nao pesar
-    if (camM !== 0 || fr % Q.esp) return; const e = espelhos[iEsp = (iEsp + 1) % 3], p = V3(0, 0, 0); corpo.updateMatrixWorld(true); e.o.getWorldPosition(p); const q = new THREE.Quaternion(); corpo.getWorldQuaternion(q); const d = V3(Math.sin(e.yw), e.inc, -Math.cos(e.yw)).applyQuaternion(q); e.c.position.copy(p).addScaledVector(d, .06); e.c.up.set(0, 1, 0); e.c.lookAt(p.clone().add(d)); e.c.updateMatrixWorld(true);
+    if (camM !== 0 || fr % Q.esp) return; const e = espelhos[iEsp = (iEsp + 1) % 3], p = V3(0, 0, 0); corpo.updateMatrixWorld(true); p.copy(e.centro); e.o.localToWorld(p); const q = new THREE.Quaternion(); corpo.getWorldQuaternion(q); const d = V3(Math.sin(e.yw), e.inc, -Math.cos(e.yw)).applyQuaternion(q); e.c.position.copy(p).addScaledVector(d, .06); e.c.up.set(0, 1, 0); e.c.lookAt(p.clone().add(d)); e.c.updateMatrixWorld(true);
     const v = carro.visible; if (e.n === 'espelho_c') carro.visible = false; const vv = pecas.vidro.visible; pecas.vidro.visible = false; const a = R.shadowMap.autoUpdate; R.shadowMap.autoUpdate = false; const dd = uDentro.value; uDentro.value = 0; R.setRenderTarget(e.rt); R.render(cena, e.c); R.setRenderTarget(null); uDentro.value = dd; R.shadowMap.autoUpdate = a; carro.visible = v; pecas.vidro.visible = vv;
 }
 const tecla = {}; let toque = { d: 0, a: 0, t: 0 };
 function fisica(dt) {
     const T = tecla, ac = Math.max(T.KeyW || T.ArrowUp ? 1 : 0, toque.a), fr = Math.max(T.KeyS || T.ArrowDown ? 1 : 0, toque.t); let vd = ((T.KeyA || T.ArrowLeft) ? 1 : 0) - ((T.KeyD || T.ArrowRight) ? 1 : 0) || toque.d; const va = Math.abs(eu.v);
-    eu.ac = lerp(eu.ac, ac, 1 - Math.exp(-dt * 7)); eu.fx = lerp(eu.fx, fr, 1 - Math.exp(-dt * 10));
+    eu.ac = lerp(eu.ac, ac, 1 - Math.exp(-dt * 11)); eu.fx = lerp(eu.fx, fr, 1 - Math.exp(-dt * 14));
     // direcao: menos angulo e mais calma com a velocidade; volta sozinha ao centro
-    const mx = lerp(.60, .085, suave(2, 27, va)), alvo = vd * mx, tx = vd ? (Math.sign(eu.dir) !== vd && eu.dir ? 2.6 : lerp(1.15, .32, suave(3, 25, va))) : lerp(.9, 1.3, suave(1, 10, va)) * (va > .4 ? 1 : .25); eu.dir += clamp(alvo - eu.dir, -tx * dt, tx * dt);
+    eu.vdS = lerp(eu.vdS || 0, vd, 1 - Math.exp(-dt * 14)); // entrada progressiva, sem atraso percetivel
+    const mx = lerp(.42, .058, suave(2, 27, va)), alvo = Math.sign(eu.vdS) * Math.pow(Math.abs(eu.vdS), 1.35) * mx, tx = vd ? (Math.sign(eu.dir) !== vd && eu.dir ? 2.6 : lerp(1.35, .45, suave(3, 25, va))) : lerp(1.9, 2.4, suave(1, 10, va)) * (va > .4 ? 1 : .6); eu.dir += clamp(alvo - eu.dir, -tx * dt, tx * dt);
     // caixa
     const re = eu.rev ? -3.3 : REL[eu.mud], w = va / RR * Math.abs(re) * FIN * 60 / (2 * PI); eu.trocaT = Math.max(0, eu.trocaT - dt); let embr = eu.trocaT > 0 ? 0 : 1;
     if (eu.auto && eu.trocaT <= 0 && !eu.rev) { const up = lerp(2300, 4600, eu.ac), dn = lerp(1250, 2500, eu.ac); if (w > up && eu.mud < 5) trocar(eu.mud + 1); else if (w < dn && eu.mud > 1) { const w2 = w * REL[eu.mud - 1] / REL[eu.mud]; if (w2 < up * .92) trocar(eu.mud - 1); } }
@@ -36,7 +56,7 @@ function fisica(dt) {
     const fora = eu.chao === 5 || eu.chao === 6 || eu.chao === 13; let a = F / 1010 - (.42 * eu.v * va + (fora ? 900 : 135) * Math.sign(eu.v) * Math.min(1, va * 2)) / 1010 - 9.81 * Math.sin(eu.sp);
     const tv = B * 8.6 + (eu.mao ? 6.5 : 0); let v = eu.v + a * dt; if (tv > 0) { const d = tv * dt * (fora ? .7 : 1); v = Math.abs(v) <= d ? 0 : v - Math.sign(v) * d; } eu.ax = lerp(eu.ax, (v - eu.v) / dt, 1 - Math.exp(-dt * 9)); eu.v = v;
     // viragem com limite de aderencia
-    let g = eu.v * Math.tan(eu.dir) / EIXO; const lm = (fora ? 5 : eu.chao === 1 ? 6.6 : 7.8) / Math.max(1, va), gg = clamp(g, -lm, lm); eu.lad = Math.abs(g) > lm * 1.02 && va > 5 ? 1 : 0; eu.ay = lerp(eu.ay, gg * eu.v, 1 - Math.exp(-dt * 8)); eu.yaw += gg * dt; eu.x += Math.sin(eu.yaw) * eu.v * dt; eu.z += Math.cos(eu.yaw) * eu.v * dt; eu.roda += eu.v * dt / RR; eu.km += va * dt;
+    let g = eu.v * Math.tan(eu.dir) / EIXO; const lm = (fora ? 4.6 : eu.chao === 1 ? 5.9 : 6.8) / Math.max(1, va), gg = clamp(g, -lm, lm); eu.lad = Math.abs(g) > lm * 1.02 && va > 5 ? 1 : 0; eu.ay = lerp(eu.ay, gg * eu.v, 1 - Math.exp(-dt * 8)); eu.yaw += gg * dt; eu.x += Math.sin(eu.yaw) * eu.v * dt; eu.z += Math.cos(eu.yaw) * eu.v * dt; eu.roda += eu.v * dt / RR; eu.km += va * dt;
     // chao: 4 rodas
     const s = Math.sin(eu.yaw), c = Math.cos(eu.yaw), h = (l, f) => piso(eu.x + c * l + s * f, eu.z - s * l + c * f, eu.y), fe = h(.67, 1.14), fd = h(-.67, 1.14), te = h(.67, -1.29), td = h(-.67, -1.29), yy = (fe + fd + te + td) / 4; eu.y += (yy - eu.y) * (1 - Math.exp(-dt * 16)); eu.hr = [fe, fd, te, td]; const sp = Math.atan2((fe + fd - te - td) / 2, 2.43), sr = Math.atan2((fe + te - fd - td) / 2, 1.34); eu.sp += (sp - eu.sp) * (1 - Math.exp(-dt * 10)); eu.sr += (sr - eu.sr) * (1 - Math.exp(-dt * 10));
     const bat = Math.abs(yy - (eu.ya ?? yy)) / dt; eu.ya = yy; if (bat > 1.6 && va > 2) { eu.vp += bat * .012 * (Math.random() - .3); som.baque(Math.min(.5, bat * .07)); } if (eu.chao === 1 && va > 1) { eu.vp += (Math.random() - .5) * .10 * Math.min(1, va / 9); eu.vr += (Math.random() - .5) * .10 * Math.min(1, va / 9); }
@@ -61,7 +81,7 @@ function colisoes(dt) {
 function poeCarro(dt) {
     carro.position.set(eu.x, eu.y, eu.z); carro.rotation.set(0, 0, 0); carro.rotation.order = 'YXZ'; carro.rotation.y = eu.yaw; carro.rotation.x = -eu.sp; carro.rotation.z = eu.sr; corpo.rotation.x = eu.pit * 1; corpo.rotation.z = eu.rol; carro.updateMatrixWorld(true);
     for (const n of ['fe', 'fd', 'te', 'td']) { const g = pecas['g_' + n], r = pecas['roda_' + n]; g.rotation.y = n[0] === 'f' ? eu.dir * (n === 'fe' ? 1.04 : .96) : 0; r.rotation.x = eu.roda; g.position.y = pecas['y_' + n] + (n[1] === 'e' ? -eu.rol : eu.rol) * .67 + (n[0] === 'f' ? eu.pit * 1.1 : -eu.pit * 1.25); }
-    pecas.volante.rotation.y = eu.dir * 13.5; const A = pecas.alavanca, mm = eu.rev ? [-1.6, -1] : eu.trocaT > .1 ? [0, 0] : [[0, 0], [1, 1], [1, -1], [0, 1], [0, -1], [-1, 1]][eu.mud], k = 1 - Math.exp(-dt * 16); A.rotation.x = lerp(A.rotation.x, mm[1] * .20, k); A.rotation.z = lerp(A.rotation.z, -mm[0] * .17, k); const tm = pecas.travao_mao; tm.rotation.x = lerp(tm.rotation.x, eu.mao ? -.45 : 0, k);
+    pecas.volante.rotation.y = eu.dir * 11; const A = pecas.alavanca, mm = eu.rev ? [-1.6, -1] : eu.trocaT > .1 ? [0, 0] : [[0, 0], [1, 1], [1, -1], [0, 1], [0, -1], [-1, 1]][eu.mud], k = 1 - Math.exp(-dt * 16); A.rotation.x = lerp(A.rotation.x, mm[1] * .20, k); A.rotation.z = lerp(A.rotation.z, -mm[0] * .17, k); const tm = pecas.travao_mao; tm.rotation.x = lerp(tm.rotation.x, eu.mao ? -.45 : 0, k);
     if (matTras) matTras.emissiveIntensity = lerp(matTras.emissiveIntensity, (eu.rev ? eu.ac : eu.fx) > .1 ? 3.2 : .25, .4); eu.pt += dt; const on = eu.pisca && eu.pt % .72 < .38; if (on !== eu.pon) { eu.pon = on; if (eu.pisca) som.tique(on); } luzP.forEach((s, i) => s.visible = !!on && (eu.pisca === 2 || (i % 2 === 0) === (eu.pisca === -1)) && camM !== 0);
 }
 let fq = 0; function painel(t) {

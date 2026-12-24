@@ -11,8 +11,8 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const QS = new URLSearchParams(location.search);
 // ------------------------------------------------------------------ qualidade
 const QUAL = { // esc = resolucao; som = mapa de sombras; det = distancia do detalhe dos predios; ver = distancia de visao
-    baixa: { esc: .7, som: 1024, raio: 45, det: 65, ver: 420, arv: 45, esp: 4, tr: 14, pe: 10 },
-    media: { esc: .85, som: 1536, raio: 60, det: 95, ver: 600, arv: 70, esp: 2, tr: 22, pe: 18 },
+    baixa: { esc: .7, som: 1024, raio: 42, det: 100, ver: 420, arv: 46, esp: 2, tr: 18, pe: 18 },
+    media: { esc: .85, som: 1536, raio: 58, det: 130, ver: 600, arv: 78, esp: 1, tr: 26, pe: 24 },
     alta: { esc: 1, som: 2048, raio: 80, det: 140, ver: 900, arv: 110, esp: 1, tr: 32, pe: 28 },
     ultra: { esc: 1.5, som: 4096, raio: 110, det: 200, ver: 1300, arv: 170, esp: 1, tr: 42, pe: 40 }
 };
@@ -20,13 +20,13 @@ let qNome = 'media', Q = QUAL.media, qAuto = true;
 // ------------------------------------------------------------------ cena
 const canvas = $('c');
 const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: QS.has('teste') });
-R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .82;
+R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.06;
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .08, 2500);
-const SOL = V3(Math.cos(.595) * Math.cos(.8), Math.sin(.72), Math.sin(.595) * Math.cos(.8)).normalize();
-const NEVOA = new THREE.Color(.60, .69, .80); cena.fog = new THREE.Fog(NEVOA, 180, 900);
-const sol = new THREE.DirectionalLight(0xfff0d8, 2.55); sol.castShadow = true; sol.shadow.bias = -.00025; sol.shadow.normalBias = .035; cena.add(sol, sol.target);
-const amb = new THREE.HemisphereLight(0xd6e0ee, 0x9a8a72, .55); cena.add(amb);
+const SOL = V3(Math.cos(.95) * Math.cos(.44), Math.sin(.44), Math.sin(.95) * Math.cos(.44)).normalize(); // sol baixo de fim de tarde (~25 graus): sombras longas
+const NEVOA = new THREE.Color(.80, .62, .47); cena.fog = new THREE.Fog(NEVOA, 160, 850); // nevoa dourada, nao azul lavado
+const sol = new THREE.DirectionalLight(0xffb877, 3.1); sol.castShadow = true; sol.shadow.bias = -.00025; sol.shadow.normalBias = .035; cena.add(sol, sol.target);
+const amb = new THREE.HemisphereLight(0xc3d2e8, 0x8a6a4e, .48); cena.add(amb);
 // ------------------------------------------------------------------ texturas em camadas
 const NCAM = 16; let texCor, texRel, texAO, ambiente;
 const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
@@ -43,7 +43,7 @@ const ESC = [3.6, 1.5, 1.25, 2.6, 4.0, 2.4, 3.2, 3.4, 1.9, 2.4, .56, .46, 1.6, 2
 const gl = a => a.map(v => Number(v).toFixed(3)).join(',');
 /** material unico do mundo: atributo "cam" escolhe a camada da textura; uv em metros; color = tinta (com sombra de contacto) */
 function matMundo(chao, op = {}) {
-    const m = new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: chao ? .55 : .7 }, op));
+    const m = new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: chao ? .32 : .45 }, op));
     m.defines = { ...(m.defines || {}), ...(chao ? { CHAO: 1 } : {}) };
     m.onBeforeCompile = s => {
         Object.assign(s.uniforms, U);

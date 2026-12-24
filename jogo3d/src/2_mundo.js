@@ -2,7 +2,7 @@
 let M = null; const mundo = new THREE.Group(); cena.add(mundo);
 let matCh, matPr, matAgua, matMarca; const blocosCh = []; let T3 = null; // T3 = triangulos do chao para saber a altura exata
 //  materiais do mapa: 0 asfalto 1 paralelos 2 estacionamento 3 passeio 4 caminho 5 relva 6 mato 7 praca 8 campo 9 agua 10 betao 11 escadas 12 lancil 13 separador 14 ciclovia 15 edificio
-const CAMADA = [0, 1, 0, 2, 5, 3, 4, 2, 0, 0, 6, 9, 9, 3, 0], TINTA = [[.62, .62, .65], [.78, .77, .76], [.74, .73, .74], [.66, .64, .60], [.90, .93, .84], [.92, .95, .80], [1.0, .97, .74], [.66, .64, .60], [.62, .33, .24], [.1, .2, .2], [.98, .95, .9], [.66, .64, .60], [.62, .60, .57], [.92, .95, .80], [.78, .34, .26]], DESN = [0, 0, 0, .14, .10, .09, .07, .14, .09, -.6, .09, .10, .14, .16, .12, 0];
+const CAMADA = [0, 1, 0, 2, 5, 3, 4, 2, 0, 0, 6, 9, 9, 3, 0], TINTA = [[.50, .47, .45], [.66, .62, .55], [.62, .58, .52], [.55, .50, .43], [.88, .90, .78], [.90, .92, .76], [.98, .94, .70], [.60, .55, .47], [.62, .33, .24], [.1, .2, .2], [.98, .95, .9], [.66, .64, .60], [.62, .60, .57], [.92, .95, .80], [.78, .34, .26]], DESN = [0, 0, 0, .14, .10, .09, .07, .14, .09, -.6, .09, .10, .14, .16, .12, 0];
 function relevo(x, z) { // spline cubica: relevo suave, sem "degraus" da grelha
     const t = M.ter; let u = clamp((x - t.x0) / t.s, 1, t.nx - 2.001), v = clamp((z - t.z0) / t.s, 1, t.nz - 2.001); const i = u | 0, j = v | 0; u -= i; v -= j;
     const b = q => { const q2 = q * q, q3 = q2 * q; return [(1 - 3 * q + 3 * q2 - q3) / 6, (4 - 6 * q2 + 3 * q3) / 6, (1 + 3 * q + 3 * q2 - 3 * q3) / 6, q3 / 6]; }, A = b(u), B = b(v); let s = 0;
