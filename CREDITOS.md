@@ -19,3 +19,7 @@
 - texturas/recortes/pessoa_*.png, porta_lisboa.jpg, metro_m.png, metro_entrada.png: imagens geradas pela Aisha no Google Gemini (IA), recortadas por tools/recortes.py. Entradas do Metro e paragens: OpenStreetMap (ODbL).
 - versao_25d: carros Sketchfab (CC BY) que a Aisha descarregou: Daihatsu Ayla 2025 (reg henry), Lowpoly Generic SUV, Utility C150 (Super Burnout Revenge SD). Texturas Poly Haven (CC0) e imagens Gemini. three.js (MIT).
 - jogo3d: pessoas Microsoft Rocketbox (MIT); arvores, texturas e ceu Poly Haven e texturas ambientCG (CC0); os mesmos 3 carros Sketchfab (CC BY) de versao_25d; mapa OpenStreetMap (ODbL); alturas LiDAR DGT (CC BY 4.0); three.js (MIT). ATENCAO: o Utility C150 vem de um jogo comercial: trocar antes de publicar o jogo.
+
+- Relevo distante: Copernicus DEM GLO-30 (c) DLR e.V. 2010-2014 e (c) Airbus Defence and Space GmbH 2014-2018, fornecido ao abrigo do COPERNICUS pela Uniao Europeia e ESA.
+- Alturas de predios sem LiDAR: 3D-GloBFP (CC BY 4.0).
+- Ruas, lojas e predios: (c) OpenStreetMap contributors (ODbL).

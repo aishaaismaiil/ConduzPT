@@ -298,6 +298,15 @@ Godot e escolhe "substituir". Por isso:
   e `passo(1/30)` no Playwright. NAO exato: fachadas sao do estilo da zona, nao copia de cada predio (faltam fotos). FPS no Mac dela por medir (tecla I).
   Ideias: ortofotos DGT 25 cm (folhas 431-1 a 431-4, login na CDD) para o chao; mais monumentos (Se, Santa Justa, Carmo).
 
+- **JOGO3D ronda de 24 dez 2026** (entregue `ConduzPT-centro-lisboa.html`, 57 MB, ficheiro novo ao lado do antigo; NAO esta no repositorio, reconstroi-se com
+  `cd jogo3d && python3 tools/construir.py assets assets/three saida.html assets/fundo.webp`). Base = lojas-reais (handoff "Vesper": nao remover nada, corrigir o
+  sistema todo, capturas antes/depois, nome novo por versao). Baixa -> Centro de Lisboa (3,4 x 2,6 km: Marques, Avenida, Rato, Santos, Alfama, Tejo, Ponte 25 de Abril e
+  Cristo Rei ao longe). Fazer um mapa: `alarga.py`/`osm_to_json.py --origem` -> `rio.py` (rio pela linha de costa) -> `mapa.py` -> `lojas_tipo.py` (tipo real da loja no OSM)
+  -> `luz.py` -> `longe.py`. Interiores das lojas: `lojas.py` (Blender). Aprendido: (1) sortear pessoas/carros so em `arcosPerto`; (2) `altura()` longe do jogador nao abre
+  blocos (eletricos longe faziam 25 ms por passo, agora 1,7); (3) superficies asperas sem brilho especular (contra o sol ficava tudo branco); (4) distancias > 125 m
+  da borda tem barreira de obras. Conducao: `Math.atan(lerp(5.4,3.2)...)` limita a direcao pela velocidade. Por confirmar com ela: FPS (tecla I) e sensacao da conducao.
+  Antes de publicar: trocar a carrinha (modelo de jogo comercial). Paredes alegres mudaram de cor em alguns predios (sorteio novo).
+
 ## Regras de codigo
 - **Indentar com TABS** (nunca espacos) em GDScript.
 - Godot 4.4: evitar `:=` quando o valor vem de um Variant (usar tipo explicito); usar `clampf`,

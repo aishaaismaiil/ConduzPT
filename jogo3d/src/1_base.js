@@ -11,14 +11,20 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const QS = new URLSearchParams(location.search);
 // ------------------------------------------------------------------ qualidade
 const QUAL = { // esc = resolucao; som = mapa de sombras; det = distancia do detalhe dos predios; ver = distancia dos predios inteiros; esp = de quantas em quantas imagens se atualiza um espelho; leve = materiais simples e sombras paradas
-    baixa: { esc: .8, som: 1024, raio: 46, det: 48, ver: 330, arv: 36, esp: 2, tr: 22, pe: 22, leve: true },
-    media: { esc: .85, som: 1536, raio: 58, det: 95, ver: 460, arv: 78, esp: 1, tr: 26, pe: 26 },
-    alta: { esc: 1, som: 2048, raio: 80, det: 130, ver: 700, arv: 110, esp: 1, tr: 32, pe: 32 },
-    ultra: { esc: 1.5, som: 4096, raio: 110, det: 200, ver: 1000, arv: 170, esp: 1, tr: 42, pe: 40 }
+    baixa: { esc: .8, som: 1024, raio: 46, det: 48, ver: 330, arv: 36, esp: 2, tr: 22, pe: 30, leve: true },
+    media: { esc: .85, som: 1536, raio: 58, det: 95, ver: 460, arv: 78, esp: 1, tr: 26, pe: 36 },
+    alta: { esc: 1, som: 2048, raio: 80, det: 130, ver: 700, arv: 110, esp: 1, tr: 32, pe: 44 },
+    ultra: { esc: 1.5, som: 4096, raio: 110, det: 200, ver: 1000, arv: 170, esp: 1, tr: 42, pe: 56 }
 };
 let qNome = 'media', Q = QUAL.media, qAuto = true;
 // ------------------------------------------------------------------ cena
 const canvas = $('c');
+// pedra, reboco e folhas nao fazem espelho com o sol baixo: corta o brilho das superficies asperas (evitava-se mal: ficava tudo branco contra o sol)
+THREE.ShaderChunk.lights_fragment_end += `
+#if defined( STANDARD )
+{ float rg = roughnessFactor; float kb = 1. - .94 * smoothstep(.35, .8, rg); reflectedLight.directSpecular = min(reflectedLight.directSpecular * kb, vec3(2.2)); reflectedLight.indirectSpecular *= mix(1., .45, smoothstep(.5, .9, rg)); }
+#endif
+`;
 const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: QS.has('teste') });
 R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.06;
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -90,7 +96,7 @@ float lj = 1. - smoothstep(25., 110., length(vViewPosition)); normal = normalize
         k = li.indexOf('RE_Direct( directLight', k);
         if (chao) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', li.slice(0, k) + 'directLight.color *= mix(1., ao.g, smoothstep(raioS*.75, raioS*.95, length(vW.xz-centroS)));\n' + li.slice(k)).replace('varying vec3 vW;', 'varying vec3 vW; uniform float raioS; uniform vec2 centroS;');
         if (leve) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-{ vec3 nw = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(.20,.155,.12), vec3(.36,.40,.47), nw.y * .5 + .5) * ${chao ? '.75' : '1.'}; }`);
+{ vec3 nw = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(.20,.155,.12), vec3(.36,.40,.47), nw.y * .5 + .5) * ${chao ? '.42' : '.85'}; }`);
         s.uniforms.raioS = U.raioS; s.uniforms.centroS = U.centroS;
     };
     m.shadowSide = THREE.DoubleSide; m.customProgramCacheKey = () => 'mundo' + (chao ? 1 : 0) + (leve ? 'L' : '') + JSON.stringify(op);
