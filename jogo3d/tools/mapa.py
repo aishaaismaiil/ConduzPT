@@ -10,7 +10,7 @@ from shapely.ops import unary_union, linemerge
 from shapely.strtree import STRtree
 from shapely.prepared import prep
 src, pat, x0, z0, x1, z1, out = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:7]), sys.argv[7]
-D = json.load(open(src)); BAIXA = 'lisboa' in os.path.basename(src); random.seed(5); rng = np.random.default_rng(5)
+D = json.load(open(src)); BAIXA = os.path.basename(src).startswith(('lisboa', 'centro')); random.seed(5); rng = np.random.default_rng(5)
 o = D['origin']; lat0, lon0 = (o['lat'], o['lon']) if isinstance(o, dict) else o
 KX, KZ = 111320 * math.cos(math.radians(lat0)), 110574.0
 CLIP = box(x0, z0, x1, z1); BIG = box(x0 - 60, z0 - 60, x1 + 60, z1 + 60)
@@ -58,9 +58,10 @@ VEL = {'motorway': 100, 'trunk': 80, 'primary': 50, 'secondary': 50, 'tertiary':
 def num(s, d=None):
     try: return float(str(s).split(';')[0].replace(',', '.').split()[0])
     except Exception: return d
-roads = []
+roads = []; RUA = ('Rua', 'Travessa', 'Beco', 'Largo', 'Calçada', 'Praça', 'Avenida', 'Pátio', 'Estrada', 'Azinhaga')
 for i, (w, t) in W.items():
-    h = t.get('highway', ''); b = h.replace('_link', '')
+    h = t.get('highway', ''); b = h.replace('_link', ''); pdn = False
+    if t.get('area') != 'yes' and 'bridge' not in t and t.get('tunnel') != 'yes' and t.get('indoor') != 'yes' and (h == 'pedestrian' or (h == 'footway' and t.get('name', '').startswith(RUA) and not t.get('footway'))): pdn = True; b = 'living_street'
     if b not in DR or t.get('area') == 'yes' or len(pts(w)) < 2: continue
     if not LineString(pts(w)).intersects(BIG): continue
     tun = t.get('tunnel') in ('yes', 'covered') ; ow = t.get('oneway') in ('yes', '-1', 'true', '1') or t.get('junction') in ('roundabout', 'circular') or (b == 'motorway')
@@ -79,8 +80,9 @@ for i, (w, t) in W.items():
         if v in ('parallel', 'diagonal', 'perpendicular'): pk[s] = v
     if t.get('surface') in ('sett', 'cobblestone', 'unhewn_cobblestone', 'paving_stones') or (BAIXA and b in ('living_street',)): sf = 1
     else: sf = 0
+    if pdn: wd = min(max(num(t.get('width')) or 3.6, 3.2), 5.0); sf = 1; lf = 1; lb = 0; nl = 1; ow = False
     lay = int(num(t.get('layer'), 0) or 0); br = 'bridge' in t and t['bridge'] != 'no'
-    roads.append(dict(id=i, n=[n for n in w if n in N], c=b, link='_link' in h, nome=t.get('name', ''), ow=ow, lf=lf, lb=lb, lw=lw, w=wd, v=int(num(t.get('maxspeed'), VEL[b]) or VEL[b]), sf=sf, rb=t.get('junction') in ('roundabout', 'circular'), br=br, tun=tun or lay < 0, lay=lay, sw=t.get('sidewalk') or ('no' if t.get('sidewalk:both') == 'no' else ''), pk=pk, tl=t.get('turn:lanes') or t.get('turn:lanes:forward') or '', dest=t.get('destination', ''), svc=t.get('service', ''), acc=t.get('access', '')))
+    roads.append(dict(id=i, n=[n for n in w if n in N], c=b, link='_link' in h, nome=t.get('name', ''), ow=ow, lf=lf, lb=lb, lw=lw, w=wd, v=int(num(t.get('maxspeed'), VEL[b]) or VEL[b]), sf=sf, rb=t.get('junction') in ('roundabout', 'circular'), br=br, tun=tun or lay < 0, lay=lay, sw=t.get('sidewalk') or ('no' if t.get('sidewalk:both') == 'no' else ''), pk=pk, tl=t.get('turn:lanes') or t.get('turn:lanes:forward') or '', dest=t.get('destination', ''), svc=t.get('service', ''), acc=t.get('access', ''), pd=pdn, be=False))
 use = collections.Counter(n for r in roads for n in r['n']); print('ruas', len(roads), 'pontes', sum(r['br'] for r in roads), 'tuneis', sum(r['tun'] for r in roads))
 gnd = [r for r in roads if not r['br'] and not r['tun']]
 for r in roads: r['ln'] = LineString([N[n][:2] for n in r['n']])
@@ -101,6 +103,49 @@ roofonly = areas(lambda t: t.get('building') == 'roof')
 BU = P([p for p, _ in bld])
 passa = P([r['ln'].buffer(r['w'] / 2) for r in gnd if W[r['id']][1].get('tunnel') == 'building_passage'])
 def faixa(L, extra=0.0, cap=1): return P([r['ln'].buffer(r['w'] / 2 + extra, cap_style=cap, join_style=1, quad_segs=5) for r in L])
+# ------------------------------------------------------------------ ruas entre predios: medir o espaco livre, centrar a via e ajustar a largura
+def folga():
+    rs = .25; gx_, gz_ = int((x1 - x0) / rs), int((z1 - z0) / rs); from PIL import Image, ImageDraw
+    im = Image.new('L', (gx_, gz_)); dr = ImageDraw.Draw(im)
+    for p, _ in bld:
+        dr.polygon([((a - x0) / rs, (b - z0) / rs) for a, b in p.exterior.coords], fill=1)
+        for q in p.interiors: dr.polygon([((a - x0) / rs, (b - z0) / rs) for a, b in q.coords], fill=0)
+    G = np.asarray(im).copy(); est = collections.Counter(); novos = {}
+    def livre(X, Z, NX, NZ):
+        d = np.full(len(X), 7.0)
+        for k in np.arange(7, -.01, -.25):
+            i = ((X + NX * k - x0) / rs).astype(int); j = ((Z + NZ * k - z0) / rs).astype(int); ok = (i >= 0) & (j >= 0) & (i < gx_) & (j < gz_); h = np.zeros(len(X), bool); h[ok] = G[j[ok], i[ok]] > 0; d[h] = k
+        return d
+    for r in gnd:
+        L = r['ln']
+        if L.length < 2 or W[r['id']][1].get('tunnel') == 'building_passage': continue
+        c = [N[n][:2] for n in r['n']]; S = []; q = 0  # amostras: (id do no ou None, ponto)
+        for i, n in enumerate(r['n']):
+            S.append((n, c[i]))
+            if i + 1 < len(c):
+                d = math.dist(c[i], c[i + 1]); k = int(d / 3)
+                for j in range(1, k + 1): u = j / (k + 1); S.append((None, (c[i][0] + (c[i + 1][0] - c[i][0]) * u, c[i][1] + (c[i + 1][1] - c[i][1]) * u)))
+        P_ = np.array([p for _, p in S]); D_ = np.gradient(P_, axis=0); D_ /= np.hypot(*D_.T)[:, None] + 1e-9; NX, NZ = -D_[:, 1], D_[:, 0]
+        a, b = livre(P_[:, 0], P_[:, 1], NX, NZ), livre(P_[:, 0], P_[:, 1], -NX, -NZ); g = a + b; m = np.minimum(a, b); mei = slice(1, -1) if len(S) > 3 else slice(None)
+        nec = min(r['w'] / 2 + .35, 3.2)
+        if m[mei].min() >= nec: continue
+        gm = float(np.percentile(g[mei], 12)); est['apertadas'] += 1
+        if gm < 2.7: r['be'] = True; est['becos (carro nao cabe)'] += 1; continue
+        off = np.where(m < nec, np.minimum(nec - m, np.maximum(0, g / 2 - m)), 0) * np.where(a > b, 1, -1); off = np.convolve(np.pad(off, 2, 'edge'), [.1, .2, .4, .2, .1], 'valid'); w0 = r['w']; r['w'] = max(2.7, min(w0, gm - .5)); est['estreitadas'] += r['w'] < w0 - .1
+        if r['w'] < 4.6 and not r['ow']: r['mao'] = 1
+        nn = []
+        for i, (n, p) in enumerate(S):
+            q = (p[0] + NX[i] * off[i], p[1] + NZ[i] * off[i])
+            if n is None:
+                if abs(off[i]) < .12: continue
+                n = 's%s_%d' % (r['id'], i); N[n] = (*q, {})
+            elif abs(off[i]) > .05: novos.setdefault(n, []).append((NX[i] * off[i], NZ[i] * off[i]))
+            nn.append(n)
+        r['n'] = nn
+    for n, l in novos.items(): v = N[n]; k = len(l); N[n] = (v[0] + sum(q[0] for q in l) / k, v[1] + sum(q[1] for q in l) / k, v[2])
+    for r in roads: r['ln'] = LineString([N[n][:2] for n in r['n']])
+    print('folga entre predios', dict(est))
+folga(); becos_ = [r for r in gnd if r['be']]; gnd = [r for r in gnd if not r['be']]
 asf = faixa([r for r in gnd if r['c'] != 'service']); serv = faixa([r for r in gnd if r['c'] == 'service'])
 estac = []
 for r in gnd:
@@ -112,7 +157,7 @@ R4 = 3.5 if not BAIXA else 2.2
 pav = asf.union(serv); pav = pav.buffer(R4, quad_segs=5).buffer(-R4 - 1.1, quad_segs=5).buffer(1.1, quad_segs=5).union(faixa(gnd, -0.05))
 pav = pav.buffer(1.0, join_style=2).buffer(-1.0, join_style=2)
 parkA = P([a for a, t in areas(lambda t: t.get('amenity') == 'parking' and t.get('parking', 'surface') in ('surface', 'street_side', 'lane'))])
-parkL = P([e[0] for e in estac]); BUf = BU.buffer(0.25, join_style=2)
+parkL = P([e[0] for e in estac]); BUf = BU.buffer(0.12, join_style=2)
 pav = pav.difference(BUf).union(passa); parque = parkA.union(parkL).difference(pav).difference(BUf).buffer(-0.2).buffer(0.2)
 sett = P([r['ln'].buffer(r['w'] / 2 + 3, cap_style=2) for r in gnd if r['sf']]).difference(P([r['ln'].buffer(r['w'] / 2 + .3, cap_style=2) for r in gnd if not r['sf'] and r['c'] != 'service'])).intersection(pav)
 def comp(r):
@@ -125,7 +170,7 @@ if BAIXA: pas = pas.union(BU.buffer(3.2).difference(BU)).union(pav.buffer(7).buf
 FT = ('footway', 'path', 'pedestrian', 'cycleway', 'track', 'steps')
 def larg(t): return num(t.get('width')) or {'footway': 2.0, 'path': 1.5, 'pedestrian': 5.0, 'cycleway': 2.4, 'track': 3.0, 'steps': 2.6}[t['highway']]
 fw = [(LineString(pts(w)), t) for w, t in W.values() if t.get('highway') in FT and len(pts(w)) > 1 and t.get('area') != 'yes' and t.get('tunnel') != 'yes' and 'bridge' not in t and int(num(t.get('layer'), 0) or 0) >= 0 and t.get('indoor') != 'yes']
-cam = P([l.buffer(larg(t) / 2, quad_segs=3) for l, t in fw if t['highway'] not in ('steps', 'cycleway', 'track') and t.get('footway') != 'crossing' and l.intersects(BIG)])
+cam = P([r['ln'].buffer(1.4) for r in becos_] + [l.buffer(larg(t) / 2, quad_segs=3) for l, t in fw if t['highway'] not in ('steps', 'cycleway', 'track') and t.get('footway') != 'crossing' and l.intersects(BIG)])
 ciclo = P([l.buffer(larg(t) / 2, quad_segs=3) for l, t in fw if t['highway'] == 'cycleway' and l.intersects(BIG)])
 terra = P([l.buffer(larg(t) / 2, quad_segs=3) for l, t in fw if t['highway'] == 'track' or t.get('surface') in ('dirt', 'ground', 'unpaved', 'gravel', 'compacted', 'earth') and l.intersects(BIG)])
 esc = [(l, larg(t)) for l, t in fw if t['highway'] == 'steps' and l.intersects(CLIP) and l.length > 1]
@@ -160,9 +205,17 @@ def pinta(g, v):
         if q.is_empty or q.area == 0: continue
         a, b, c, d = q.bounds; i0, i1 = max(0, int((a - x0) / RS)), min(rx, int((c - x0) / RS) + 2); j0, j1 = max(0, int((b - z0) / RS)), min(rz, int((d - z0) / RS) + 2)
         if i1 <= i0 or j1 <= j0: continue
-        shapely.prepare(q); m = shapely.contains_xy(q, gx[j0:j1, i0:i1], gz[j0:j1, i0:i1]); ras[j0:j1, i0:i1][m] = v
+        if (i1 - i0) * (j1 - j0) > 60000:  # poligonos enormes: desenhados (muito mais rapido do que testar ponto a ponto)
+            from PIL import Image, ImageDraw
+            im = Image.new('L', (i1 - i0, j1 - j0)); dr = ImageDraw.Draw(im); f = lambda c: [((a - x0) / RS - i0 - .5, (b - z0) / RS - j0 - .5) for a, b in c]
+            dr.polygon(f(q.exterior.coords), fill=1)
+            for h in q.interiors: dr.polygon(f(h.coords), fill=0)
+            m = np.asarray(im) > 0
+        else: shapely.prepare(q); m = shapely.contains_xy(q, gx[j0:j1, i0:i1], gz[j0:j1, i0:i1])
+        ras[j0:j1, i0:i1][m] = v
 for n, m, g in reversed(MAT): pinta(g, m)
 for p, b in bld: pinta(p, 15)
+corredor = P([r['ln'].buffer(1.15) for r in gnd]); ras_b = ras == 15; pinta(corredor.intersection(BU.buffer(.5)), 0); print('cantos de predios aliviados', int((ras_b & (ras == 0)).sum() * RS * RS), 'm2')
 if not passa.is_empty: pinta(passa, 0)
 # ------------------------------------------------------------------ triangulacao por blocos
 CH = 100; chunks = []
@@ -191,10 +244,12 @@ def tri_bloco(cx, cz):
                 if v != prev: sg.add((min(prev, v), max(prev, v)))
                 prev = v
     t = None
-    for op in ('pq12YYa22', 'pYYa24', 'pq10a24', 'p'):
+    for op in ('pq12YYa22', 'pYYa24', 'pq10a24', 'p') if (cx, cz) not in MAUS else ():
         try: t = triangle.triangulate(dict(vertices=np.array(pt), segments=np.array(sorted(sg))), op); break
         except Exception: pass
-    if t is None: print('falhou', cx, cz); return None
+    if t is None:  # ultimo recurso: Delaunay dos mesmos pontos (nunca deixar um buraco no chao)
+        from scipy.spatial import Delaunay
+        q = np.array(pt); t = dict(vertices=q, triangles=Delaunay(q).simplices); print('recurso', cx, cz)
     V = t['vertices']; T = t['triangles']; c = V[T].mean(1); m = np.full(len(T), DEF)
     livre = np.ones(len(T), bool)
     for i in at.query(bx):
@@ -213,7 +268,9 @@ def tri_bloco(cx, cz):
 def b64(a): return base64.b64encode(zlib.compress(a.tobytes(), 9)[2:-4]).decode()
 bl = [(x, z) for z in np.arange(z0, z1, CH) for x in np.arange(x0, x1, CH)]
 from concurrent.futures import ProcessPoolExecutor
-def faz(c):
+MAUS = set()  # blocos em que a biblioteca de triangulos estoira: Delaunay simples
+def faz(c, mau=False):
+    if mau: MAUS.add(c)
     r = tri_bloco(*c)
     if r is None: return None
     V, T, m = r; cx, cz = c; O = {'x': cx, 'z': cz, 'g': {}}; nt = 0
@@ -234,7 +291,25 @@ def faz(c):
             else: K.append((*V[b], *V[a], h2, h1, q))
     if K: K = np.array(K); K[:, 0:4:2] -= cx; K[:, 1:4:2] -= cz; K[:, :4] *= 100; O['k'] = b64(np.round(K).astype('<i2'))
     O['n'] = nt; return O
-with ProcessPoolExecutor(4) as ex: chunks = [c for c in ex.map(faz, bl, chunksize=8) if c]
+from concurrent.futures.process import BrokenProcessPool
+import signal, tempfile, pickle
+TMPB = tempfile.mkdtemp()
+def guarda(a):
+    """um bloco, com limite de tempo: se a biblioteca de triangulos estoirar ou encravar, morre so este processo"""
+    c, mau = a; f = f'{TMPB}/{c[0]:.0f}_{c[1]:.0f}'; open(f + '.a', 'w').close(); signal.signal(signal.SIGALRM, signal.SIG_DFL); signal.alarm(0 if mau else 25); r = faz(c, mau); signal.alarm(0); pickle.dump(r, open(f + '.t', 'wb')); os.replace(f + '.t', f + '.p'); os.remove(f + '.a')
+def corre(L):
+    maus = set()
+    while True:
+        F = [c for c in L if not os.path.exists(f'{TMPB}/{c[0]:.0f}_{c[1]:.0f}.p')]
+        if not F: break
+        try:
+            with ProcessPoolExecutor(4) as ex: list(ex.map(guarda, [(c, c in maus) for c in F]))
+        except BrokenProcessPool:
+            for c in F:
+                f = f'{TMPB}/{c[0]:.0f}_{c[1]:.0f}.a'
+                if os.path.exists(f): os.remove(f); maus.add(c); print('bloco problematico', c)
+    return [pickle.load(open(f'{TMPB}/{c[0]:.0f}_{c[1]:.0f}.p', 'rb')) for c in L]
+chunks = [c for c in corre(bl) if c]
 print('blocos', len(chunks), 'triangulos', sum(c['n'] for c in chunks))
 # ------------------------------------------------------------------ grafo das ruas
 nid = {}; nodes = []
@@ -242,7 +317,7 @@ def no(n):
     if n not in nid: nid[n] = len(nodes); nodes.append([round(N[n][0], 2), round(N[n][1], 2)])
     return nid[n]
 names = sorted({r['nome'] for r in roads}); ni = {n: i for i, n in enumerate(names)}
-ways = [dict(n=[no(n) for n in r['n']], nm=ni[r['nome']], c=r['c'] + ('_l' if r['link'] else ''), w=round(r['w'], 2), lf=r['lf'], lb=r['lb'], ow=int(r['ow']), v=r['v'], sf=r['sf'], rb=int(r['rb']), br=int(r['br']), tn=int(r['tun']), ly=r['lay'], tl=r['tl'], d=r['dest'], sv=r['svc'], ac=r['acc']) for r in roads]
+ways = [dict(n=[no(n) for n in r['n']], nm=ni[r['nome']], c=r['c'] + ('_l' if r['link'] else ''), w=round(r['w'], 2), lf=r['lf'], lb=r['lb'], ow=int(r['ow']), v=r['v'], sf=r['sf'], rb=int(r['rb']), br=int(r['br']), tn=int(r['tun']), ly=r['lay'], tl=r['tl'], d=r['dest'], sv=r['svc'], ac=r['acc'], **({'pd': 1} if r['pd'] else {}), **({'be': 1} if r['be'] else {}), **({'mao': 1} if r.get('mao') else {})) for r in roads]
 tagn = lambda f: [nid[n] for n in nid if f(N[n][2])]
 sinais = tagn(lambda t: t.get('highway') == 'traffic_signals' or t.get('crossing') == 'traffic_signals' or t.get('crossing:signals') == 'yes'); stops = tagn(lambda t: t.get('highway') == 'stop'); ced = tagn(lambda t: t.get('highway') == 'give_way'); passn = tagn(lambda t: t.get('highway') == 'crossing' or t.get('crossing') not in (None, 'no', 'unmarked'))
 # ------------------------------------------------------------------ marcas no pavimento
@@ -254,9 +329,9 @@ for r in gnd:
     for i, n in enumerate(r['n']): deg[n] += 1 if i in (0, len(r['n']) - 1) else 2; rin[n].add(r['id']); jr_[n] = max(jr_[n], r['w'])
 cruz = [n for n in deg if deg[n] >= 3]; jz = P([Point(N[n][:2]).buffer(jr_[n] / 2 + (2.6 if len(rin[n]) > 1 else .1), quad_segs=4) for n in cruz])
 czebra = P([Point(N[n][:2]).buffer(3.4, quad_segs=3) for n in deg if N[n][2].get('highway') == 'crossing' and N[n][2].get('crossing') != 'unmarked'])
-semm = jz.union(czebra); shapely.prepare(semm)
+semm = jz.union(czebra); smL = list(getattr(semm, 'geoms', [semm])); smT = STRtree(smL); czb4 = czebra.buffer(4); shapely.prepare(czb4)
 def risca(ln, w, tr=None, off0=0):
-    g = ln.difference(semm)
+    k = smT.query(ln); g = ln.difference(unary_union([smL[i] for i in k])) if len(k) else ln
     for q in getattr(g, 'geoms', [g]):
         if q.is_empty or q.length < 1.5: continue
         s = 0; Lq = q.length
@@ -269,7 +344,7 @@ def par(ln, d):
     except Exception: return LineString()
     return q
 for r in gnd:
-    if r['c'] == 'service' or r['ln'].length < 9: continue
+    if r['c'] == 'service' or r['ln'].length < 9 or r['pd'] or r['sf'] and r['w'] < 6: continue
     L = r['ln'].simplify(0.05); w = r['w']; rapida = r['c'] in ('trunk', 'motorway', 'primary')
     if r['ow']:
         lw = w / r['lf']
@@ -356,14 +431,14 @@ def bom(c, res=False):
     p = Point(c[:2]); i, j = int((c[0] - x0) / RS), int((c[1] - z0) / RS)
     if not (0 <= i < rx and 0 <= j < rz) or ras[j, i] in (15, 9, 11): return False
     k = ras[max(0, j - 1):j + 2, max(0, i - 1):i + 2]
-    return not (k == 15).any() and (ras[j, i] == 2 or p.within(parkA) or res)
+    return not (k == 15).any() and (ras[j, i] == 2 or shapely.contains(parkA, p) or res)
 carros = [c for i, c in enumerate(carros) if i < npk or bom(c)]
-jz2 = jz.buffer(4); shapely.prepare(jz2)
+shapely.prepare(parkA); jz2 = jz.buffer(4); shapely.prepare(jz2)
 n1 = len(carros)
 if not BAIXA:
     for r in ruas_res:  # Chelas: muita gente estaciona com meia roda no passeio
         if r['w'] < 5.5 and not r['ow']: continue
-        n0 = len(carros); fila(r['ln'], r['w'] / 2 + .55, 'parallel', 1); add = [c for c in carros[n0:] if rng.random() < .55 and not jz2.contains(Point(c[:2])) and not czebra.buffer(4).contains(Point(c[:2])) and ras[min(rz - 1, max(0, int((c[1] - z0) / RS))), min(rx - 1, max(0, int((c[0] - x0) / RS)))] in (3, 12, 0)]; carros[n0:] = add
+        n0 = len(carros); fila(r['ln'], r['w'] / 2 + .55, 'parallel', 1); add = [c for c in carros[n0:] if rng.random() < .55 and not jz2.contains(Point(c[:2])) and not czb4.contains(Point(c[:2])) and ras[min(rz - 1, max(0, int((c[1] - z0) / RS))), min(rx - 1, max(0, int((c[0] - x0) / RS)))] in (3, 12, 0)]; carros[n0:] = add
 tc = STRtree([Point(c[:2]) for c in carros]); keepc = []; seen = set()
 for i, c in enumerate(carros):
     if not Point(c[:2]).within(CLIP): continue
@@ -436,11 +511,12 @@ for b in D.get('bus_stops') or [dict(pos=[round(v[0], 2), round(v[1], 2)], name=
     if Point(b['pos']).within(CLIP): mob['paragem'].append([*b['pos'], vira(b['pos']), b['name']])
 for b in D.get('metro') or [dict(pos=[round(v[0], 2), round(v[1], 2)], name=v[2].get('name', 'Metro')) for v in N.values() if v[2].get('railway') == 'subway_entrance']:
     if Point(b['pos']).within(CLIP): mob['metro'].append([*b['pos'], vira(b['pos']), b['name']])
-mur = []
+mur = []; pvp = [q for c in [(x, z) for x in range(int(x0), int(x1) + 1, 100) for z in range(int(z0), int(z1) + 1, 100)] for q in [box(*c, c[0] + 100, c[1] + 100).intersection(pavm)] if not q.is_empty] if (pavm := pav.buffer(-.4)) is not None else []; pvt = STRtree(pvp)
 for w, t in W.values():
     k = {'wall': 1, 'retaining_wall': 1, 'city_wall': 2, 'fence': 0, 'hedge': 3, 'guard_rail': 4, 'handrail': 5}.get(t.get('barrier')); 
     if k is None or len(pts(w)) < 2: continue
-    l = LineString(pts(w)).intersection(CLIP).difference(pav.buffer(-.4))
+    l = LineString(pts(w)).intersection(CLIP); perto = pvt.query(l) if not l.is_empty else []
+    if len(perto): l = l.difference(unary_union([pvp[j] for j in perto]))
     for q in getattr(l, 'geoms', [l]):
         if q.geom_type == 'LineString' and q.length > 1: mur.append([k, num(t.get('height')) or {0: 1.6, 1: 1.1, 2: 5, 3: 1.2, 4: .75, 5: 1}[k], [round(c, 2) for p in q.simplify(.08).coords for c in p]])
 print('candeeiros', len(lamps), 'reais', nl_, {k: len(v) for k, v in mob.items()}, 'muros', len(mur))

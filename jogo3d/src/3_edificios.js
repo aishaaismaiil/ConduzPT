@@ -33,6 +33,7 @@ const ROUPA = ['#d8d4cc', '#7f94ad', '#b75b55', '#e6d9a8', '#5f6f63', '#f0f0ee',
 /** categoria real da loja a partir do tipo e do nome (dados do mapa) */
 function categoriaLoja(l) {
     const n = (l.n || '').toLowerCase(), t = l.t || 'loja';
+    if (t.includes('|')) return t.split('|')[0]; // tipo verdadeiro, vindo do OpenStreetMap
     if (/ourivesaria|joalhar|relojoaria|gold|prata &|joias/.test(n)) return 'joalharia';
     if (/zara|h&m|roupa|moda|fashion|calçado|calcado|sapatos|ténis|tenis|desporto|sport/.test(n)) return 'roupa';
     if (/livraria|livros|papelaria|tabacaria|quiosque|jornais/.test(n)) return 'livros';
@@ -91,59 +92,54 @@ function exteriorLoja(P, g, s0, s1, a, ba, r, cat) {
         for (const c of [s0 + .25, s1 - .25]) { cx(c - .24, c + .24, a, a + .42, .45, .85, lin(.55, .32, .20)); cx(c - .30, c + .30, a + .42, a + .85, .40, .90, lin(.22, .42, .18)); }
     }
 }
-/** loja perto: montra recuada com profundidade, porta de vidro e interior por categoria */
+// montras: um so quadrado por loja; o interior (feito em 3D no Blender) ganha profundidade na placa grafica conforme de onde se olha
+const CATS = ['cafe', 'restaurante', 'farmacia', 'supermercado', 'banco', 'clinica', 'correios', 'joalharia', 'roupa', 'livros', 'eletronica', 'generica']; let matInt = null, vitr = null, noExt = false;
+class Vitrine { constructor() { this.p = []; this.u = []; this.d = []; this.k = []; } get nv() { return this.k.length; }
+    poe(P, s0, s1, y0, y1, o, cat) { const A = P.p(s0, y0, o), B = P.p(s1, y0, o), C = P.p(s1, y1, o), D = P.p(s0, y1, o), k = Math.max(0, CATS.indexOf(cat)); for (const [q, x, y] of [[A, -1, -1], [B, 1, -1], [C, 1, 1], [A, -1, -1], [C, 1, 1], [D, -1, 1]]) { this.p.push(...q); this.u.push(x, y); this.d.push(P.dx, P.dz, (s1 - s0) / 2, (y1 - y0) / 2); this.k.push(k); } }
+    mesh() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); g.setAttribute('par', new THREE.Float32BufferAttribute(this.d, 4)); g.setAttribute('cat', new THREE.Float32BufferAttribute(this.k, 1)); const m = new THREE.Mesh(g, matInt); m.matrixAutoUpdate = false; return m; } }
+async function fazMatInt() { const t = new THREE.Texture(await img(TEX['i_lojas.webp'])); t.flipY = false; t.anisotropy = 4; t.needsUpdate = true;
+    matInt = new THREE.ShaderMaterial({ fog: true, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t: { value: t } }, vertexShader: `attribute vec4 par; attribute float cat; varying vec2 vU; varying vec4 vP; varying float vC; varying vec3 vW;
+#include <fog_pars_vertex>
+void main(){ vU = uv; vP = par; vC = cat; vW = position; vec4 mvPosition = viewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`, fragmentShader: `uniform sampler2D t; varying vec2 vU; varying vec4 vP; varying float vC; varying vec3 vW;
+#include <common>
+#include <fog_pars_fragment>
+void main(){ vec3 V = vW - cameraPosition; float L = length(V); vec3 T = vec3(vP.x, 0., vP.y), N = vec3(-vP.y, 0., vP.x); float cs = max(-dot(V, N) / L, .02);
+vec3 d = vec3(dot(V, T) / vP.z, V.y / vP.w, max(-dot(V, N), .01) / 1.8); vec2 q = (sign(d.xy) - vU) / (d.xy + vec2(1e-5)); float k = min(min(q.x, q.y), 1.78 / d.z); vec3 p = vec3(vU, 0.) + d * k; vec2 u = clamp(p.xy / (1. + p.z / 1.732), -.985, .985) * .5 + .5; float c = floor(vC + .5);
+vec2 b = vec2((mod(c, 4.) + u.x) / 4., (floor(c / 4.) + 1. - u.y) / 3.); vec2 dx = clamp(dFdx(vU), -.2, .2) * vec2(.125, .167), dy = clamp(dFdy(vU), -.2, .2) * vec2(.125, .167); vec3 a = textureGrad(t, b, dx, dy).rgb; a = a * a * (.75 + .25 * a) * 1.25;
+float f = .05 + .8 * pow(1. - cs, 4.); vec3 r = reflect(V / L, N); vec3 ceu = mix(vec3(.30, .24, .19), vec3(.62, .60, .60), smoothstep(-.05, .45, r.y)); float br = smoothstep(.0, .06, sin(vU.x * 2.1 + vU.y * 1.1 + r.x * 2.) - .86) * .05; a = mix(a, ceu, f) + br;
+gl_FragColor = vec4(a, 1.);
+#include <tonemapping_fragment>
+#include <encodings_fragment>
+#include <fog_fragment>
+}` }); }
+/** chao mesmo a frente da parede (o que se ve), para as portas comecarem sempre no chao */
+function chaoFrente(P, s, perto) { for (const o of [.35, .9, 1.6]) { const p = P.p(s, 0, o); if (mat(p[0], p[2]) !== 15) return perto ? altura(p[0], p[2]) : relevo(p[0], p[2]) + .13; } const p = P.p(s, 0, .3); return relevo(p[0], p[2]) + .13; }
+/** loja perto: cantaria, montra com soco, porta de vidro ate ao chao, bandeira, letreiro e toldo */
 function lojaPerto(P, g, v, s0, s1, a, b, x, ba, placas) {
-    const cat = categoriaLoja(x), pal = PAL_LOJA[cat], r = sementeLoja(x), m = (s0 + s1) / 2, D = 2.3, h = b - a;
-    const cx = (x0, x1, y0, y1, o0, o1, c, k = 15) => P.cx(g, x0, x1, y0, y1, o0, o1, c, k);
-    // caixa interior: fundo, chao, teto, laterais
-    P.f(g, s0, s1, a, b, -D, pal.fundo, 15, .75, 1);
-    g.q(P.p(s0, a + .02, 0), P.p(s1, a + .02, 0), P.p(s1, a + .02, -D), P.p(s0, a + .02, -D), pal.chao, 15);
-    g.q(P.p(s0, b - .02, -D), P.p(s1, b - .02, -D), P.p(s1, b - .02, 0), P.p(s0, b - .02, 0), esc3(pal.fundo, .55), 15);
-    g.q(P.p(s0, a, 0), P.p(s0, a, -D), P.p(s0, b, -D), P.p(s0, b, 0), esc3(pal.fundo, .7), 15);
-    g.q(P.p(s1, a, -D), P.p(s1, a, 0), P.p(s1, b, 0), P.p(s1, b, -D), esc3(pal.fundo, .7), 15);
-    // faixa de luz no teto interior
-    cx(s0 + .2, s1 - .2, b - .16, b - .08, -D + .3, -.5, pal.luz);
-    const prateleiras = (x0, x1, o, niveis, cores) => { for (let i = 0; i < niveis; i++) { const y = a + .55 + i * .52; cx(x0, x1, y, y + .045, o - .28, o, pal.movel); let px = x0 + .06; while (px < x1 - .16) { const w = .13 + r() * .17; cx(px, px + w, y + .045, y + .34 + r() * .12, o - .24, o - .04, cores[(r() * cores.length) | 0]); px += w + .035; } } };
-    const mesa = (c, o, tampo) => { cx(c - .34, c + .34, a + .70, a + .75, o - .34, o + .34, tampo || CLARO); cx(c - .04, c + .04, a, a + .70, o - .04, o + .04, lin(.25, .2, .16)); for (const sd of [-1, 1]) cx(c + sd * .58 - .18, c + sd * .58 + .18, a + .43, a + .47, o - .18, o + .18, pal.movel); };
-    const balcao = (x0, x1, o, c) => { cx(x0, x1, a, a + 1.02, o - .55, o, c || pal.movel); cx(x0 - .04, x1 + .04, a + 1.02, a + 1.08, o - .60, o + .05, CLARO); };
-    if (cat === 'cafe') { balcao(s0 + .15, s1 - .55, -1.55); cx(s0 + .25, s1 - .75, a + 1.08, a + 1.5, -1.95, -1.62, lin(.85, .75, .55)); for (let i = 0; i < 5; i++) cx(s0 + .35 + i * .3, s0 + .58 + i * .3, a + 1.14, a + 1.34, -1.9, -1.66, CORES_PROD[i % 8]); prateleiras(s0 + .2, s1 - .7, -D + .3, 2, CORES_PROD); if (s1 - s0 > 1.9) mesa(s1 - .55, -.75); }
-    else if (cat === 'restaurante') { mesa(s0 + .65, -1.15); if (s1 - s0 > 2.1) mesa(s1 - .65, -1.7); balcao(s0 + .2, s0 + 1.0, -2.0); for (let i = 0; i < 3; i++) { const c = lerp(s0 + .4, s1 - .4, i / 2); cx(c - .11, c + .11, b - .62, b - .42, -1.25, -1.03, pal.luz); } P.f(g, s1 - .75, s1 - .2, a + 1.35, a + 2.1, -D + .03, lin(.2, .16, .13), 15); }
-    else if (cat === 'farmacia') { prateleiras(s0 + .15, s1 - .15, -D + .32, 4, [lin(.95, .97, .95), lin(.55, .8, .65), lin(.65, .78, .9), lin(.95, .85, .6)]); balcao(s0 + .3, s1 - .3, -1.15, lin(.92, .96, .94)); const c = m; cx(c - .08, c + .08, b - .85, b - .25, -D + .04, -D + .12, lin(.05, .75, .28)); cx(c - .28, c + .28, b - .63, b - .47, -D + .04, -D + .12, lin(.05, .75, .28)); }
-    else if (cat === 'supermercado') { prateleiras(s0 + .12, m - .1, -D + .35, 4, CORES_PROD); prateleiras(m + .1, s1 - .12, -D + .35, 4, CORES_PROD); cx(s0 + .2, s1 - .2, a, a + .5, -1.15, -.85, lin(.8, .88, .9)); for (let i = 0; i < 6; i++) cx(s0 + .3 + i * .32, s0 + .55 + i * .32, a + .5, a + .78, -1.1, -.9, CORES_PROD[(i + 2) % 8]); }
-    else if (cat === 'banco' || cat === 'clinica' || cat === 'correios') { balcao(s0 + .2, s1 - .2, -1.5, pal.movel); for (let i = 0; i < 3; i++) cx(s0 + .35 + i * .55, s0 + .75 + i * .55, a + 1.35, a + 2.0, -D + .03, -D + .09, i === 1 ? ba.t : lin(.92, .94, .96)); for (const c of [s0 + .45, s1 - .45]) { cx(c - .035, c + .035, a, a + .92, -.75, -.68, lin(.6, .62, .65)); } cx(s0 + .45, s1 - .45, a + .84, a + .92, -.75, -.68, ba.t); }
-    else if (cat === 'joalharia') { for (const c of [s0 + .55, s1 - .55]) { cx(c - .42, c + .42, a, a + .95, -1.15, -.55, pal.movel); cx(c - .38, c + .38, a + .95, a + 1.0, -1.1, -.6, lin(.95, .88, .65, 1.3)); for (let i = 0; i < 3; i++) cx(c - .25 + i * .22, c - .13 + i * .22, a + 1.0, a + 1.16, -.92, -.78, lin(1, .8, .35, 1.4)); } prateleiras(s0 + .3, s1 - .3, -D + .3, 2, [lin(.9, .8, .55), lin(.75, .78, .82)]); }
-    else if (cat === 'roupa') { cx(s0 + .15, s1 - .15, a + 1.72, a + 1.77, -1.55, -1.5, lin(.5, .5, .52)); let px = s0 + .25; while (px < s1 - .35) { const w = .2 + r() * .18; cx(px, px + w, a + .75, a + 1.72, -1.62, -1.44, CORES_PROD[(r() * 8) | 0]); px += w + .07; } for (const c of [s0 + .5, s1 - .5]) { cx(c - .16, c + .16, a + .55, a + 1.45, -.72, -.5, lin(.88, .82, .76)); cx(c - .11, c + .11, a + 1.45, a + 1.68, -.68, -.54, lin(.80, .68, .58)); cx(c - .2, c + .2, a, a + .08, -.78, -.44, lin(.3, .3, .3)); } }
-    else if (cat === 'livros') { prateleiras(s0 + .12, s1 - .12, -D + .32, 4, CORES_PROD); mesa(m, -1.0, pal.movel); }
-    else if (cat === 'eletronica') { prateleiras(s0 + .15, s1 - .15, -D + .32, 3, [lin(.15, .18, .22), lin(.35, .55, .8), lin(.85, .88, .9)]); balcao(s0 + .3, s1 - .3, -1.2); for (let i = 0; i < 4; i++) P.f(g, s0 + .35 + i * .45, s0 + .68 + i * .45, a + 1.15, a + 1.62, -1.05, lin(.45, .7, .95, 1.2), 15); }
-    else { prateleiras(s0 + .15, s1 - .15, -D + .32, 3, CORES_PROD); balcao(s0 + .25, s0 + 1.25, -1.25); }
-    // porta de vidro (lado pela semente) + montra com caixilho e reflexo parcial
-    const ladoPorta = r() < .5 ? 0 : 1, pw = Math.min(.92, (s1 - s0) * .42);
-    const d0 = ladoPorta ? s1 - pw : s0, d1 = ladoPorta ? s1 : s0 + pw, w0 = ladoPorta ? s0 : s0 + pw, w1 = ladoPorta ? s1 - pw : s1;
-    const fr = ba.t;
-    cx(s0 - .06, s0 + .02, a, b, -.02, .10, fr); cx(s1 - .02, s1 + .06, a, b, -.02, .10, fr); cx(s0, s1, b - .07, b, -.02, .10, fr); cx(s0, s1, a, a + .10, -.02, .10, fr);
-    cx(d0, d0 + .07, a, b, -.05, .04, fr); cx(d1 - .07, d1, a, b, -.05, .04, fr); cx(d0, d1, b - .42, b - .35, -.05, .04, fr);
-    v.q(P.p(d0 + .07, a + .12, -.03), P.p(d1 - .07, a + .12, -.03), P.p(d1 - .07, b - .42, -.03), P.p(d0 + .07, b - .42, -.03), lin(.55, .68, .75, .35), 0, 0, 0, 1, 1, .9, .5);
-    const hc = ladoPorta ? d0 + .16 : d1 - .16; cx(hc - .025, hc + .025, a + .92, a + 1.32, .06, .13, lin(.75, .77, .8));
-    cx(d0 - .04, d1 + .04, a - .02, a + .05, 0, .34, PEDRA, 9); // degrau
-    const nfol = Math.max(1, Math.round((w1 - w0) / .85));
-    for (let i = 1; i < nfol; i++) { const c = lerp(w0, w1, i / nfol); cx(c - .035, c + .035, a, b, -.04, .05, fr); }
-    cx(w0, w1, a + h * .62, a + h * .62 + .06, -.04, .05, fr);
-    // reflexo diagonal parcial no vidro da montra (nao tapa o interior)
-    v.q(P.p(w0 + .1, a + .25, .015), P.p(w0 + (w1 - w0) * .42, a + .25, .015), P.p(w0 + (w1 - w0) * .68, b - .3, .015), P.p(w0 + (w1 - w0) * .36, b - .3, .015), lin(.75, .85, .92, .30), 0, 0, 0, 1, 1, .6, .35);
-    if (placas) placas.loja(P, m, Math.max(s1 - s0, 1.7), b + .06, x, ba);
-    toldoLoja(P, g, s0, s1, b + .02, ba, r, cat);
-    exteriorLoja(P, g, s0, s1, a, ba, r, cat);
+    const cat = categoriaLoja(x), r = sementeLoja(x), m = (s0 + s1) / 2, W = s1 - s0, cx = (x0, x1, y0, y1, o0, o1, c, k = 15, fs = 31) => P.cx(g, x0, x1, y0, y1, o0, o1, c, k, fs), O = -.26, est = r();
+    // ombreiras, padieira e soleira em pedra (a parede tem espessura)
+    g.q(P.p(s0, a - .1, 0), P.p(s0, a - .1, O), P.p(s0, b, O), P.p(s0, b, 0), esc3(PEDRA, .8), 9); g.q(P.p(s1, a - .1, O), P.p(s1, a - .1, 0), P.p(s1, b, 0), P.p(s1, b, O), esc3(PEDRA, .8), 9); g.q(P.p(s0, b, O), P.p(s1, b, O), P.p(s1, b, 0), P.p(s0, b, 0), esc3(PEDRA, .45), 9); cx(s0, s1, a - .5, a + .015, O - .05, .05, PEDRA, 9, 3);
+    cx(s0 - .16, s0, a - .4, b + .16, 0, .05, PEDRA, 9, 25); cx(s1, s1 + .16, a - .4, b + .16, 0, .05, PEDRA, 9, 25); cx(s0, s1, b, b + .16, 0, .05, PEDRA, 9, 7);
+    if (r() < .06 && cat === 'generica') { P.f(g, s0, s1, a, b, O + .06, lin(.62, .64, .66), 12, .75, .7); if (placas) placas.loja(P, m, W, b + .2, x, ba); return; } // fechada, com estore de aco
+    const FR = [lin(.09, .09, .10), lin(.13, .22, .17), lin(.30, .17, .09), lin(.55, .56, .57), ba.t][est * 5 | 0], pw = clamp(W * .4, .82, 1.05), lado = r() < .5, d0 = lado ? s1 - pw : s0, d1 = d0 + pw, w0 = lado ? s0 : d1, w1 = lado ? d0 : s1, bd = Math.min(a + 2.18, b - .12), so = a + (cat === 'joalharia' ? .75 : .22 + r() * .3), f0 = O + .01, f1 = O + .07;
+    vitr && vitr.poe(P, s0, s1, a + .015, b, O, cat);
+    // caixilharia: aros, travessa a altura da porta, prumos, soco por baixo da montra (a porta fica livre)
+    cx(s0, s0 + .055, a, b, f0, f1, FR, 15, 17); cx(s1 - .055, s1, a, b, f0, f1, FR, 15, 9); cx(s0, s1, b - .06, b, f0, f1, FR, 15, 5); if (b - bd > .2) cx(s0, s1, bd, bd + .055, f0, f1, FR, 15, 7);
+    const pr = lado ? d0 : d1; cx(pr - .03, pr + .03, a, b, f0, f1, FR, 15, 25); const mad = est < .6; cx(w0 + .02, w1 - .02, a, so, f0, f1 + .02, mad ? FR : esc3(PEDRA, .9), mad ? 15 : 9, 3); if (mad) cx(w0 + .12, w1 - .12, a + .07, so - .07, f1 + .02, f1 + .035, esc3(FR, 1.25), 15);
+    const nf = Math.round((w1 - w0) / 1.25); for (let i = 1; i < nf; i++) { const c = lerp(w0, w1, i / nf); cx(c - .02, c + .02, so, b, f0, f1 - .02, FR, 15, 25); }
+    // porta: folha com aro proprio, rodape e puxador; tapete a entrada
+    const p0 = d0 + .05, p1 = d1 - .05, po = f0 + .035; cx(p0, p0 + .07, a + .02, bd, f0, po, FR, 15, 17); cx(p1 - .07, p1, a + .02, bd, f0, po, FR, 15, 9); cx(p0, p1, a + .02, a + .02 + (mad ? .32 : .12), f0, po, FR, 15, 3); cx(p0, p1, bd - .07, bd, f0, po, FR, 15, 5); const hc = lado ? p0 + .12 : p1 - .12; cx(hc - .014, hc + .014, a + .85, a + 1.35, po + .03, po + .055, lin(.72, .70, .64), 12);
+    P.f(g, p0 + .3, p0 + .52, a + 1.45, a + 1.60, po - .02, cat === 'farmacia' ? lin(.05, .5, .2) : lin(.94, .93, .88), 15); g.q(P.p(p0, a + .022, .0), P.p(p1, a + .022, .0), P.p(p1, a + .022, O + .1), P.p(p0, a + .022, O + .1), lin(.16, .13, .11), 4);
+    if (placas) placas.loja(P, m, Math.max(W, 1.7), b + .2, x, ba);
+    if ((cat === 'cafe' || cat === 'restaurante' || r() < .4) && b < a + 3.4) toldoLoja(P, g, s0, s1, b + .14, ba, r, cat);
+    if (!noExt) exteriorLoja(P, g, s0, s1, a, ba, r, cat);
 }
-/** loja longe: silhueta legivel por categoria (porta, interior, prateleiras, toldo) sem custo alto */
+/** loja longe: o mesmo interior, com caixilho e letreiro simples */
 function lojaLonge(P, g, v, s0, s1, a, b, x, ba) {
-    const cat = categoriaLoja(x), pal = PAL_LOJA[cat], r = sementeLoja(x);
-    P.f(g, s0, s1, a, b, .035, pal.fundo, 15, .8, 1);
-    for (let i = 0; i < 3; i++) { const y = a + .65 + i * .55; P.f(g, s0 + .12, s1 - .12, y, y + .07, .05, pal.movel, 15); let px = s0 + .18; while (px < s1 - .3) { const w = .16 + r() * .2; P.f(g, px, px + w, y + .07, y + .42, .055, CORES_PROD[(r() * 8) | 0], 15); px += w + .05; } }
-    const pw = Math.min(.85, (s1 - s0) * .4), d0 = r() < .5 ? s0 : s1 - pw;
-    P.f(g, d0, d0 + pw, a, b - .3, .065, lin(.16, .22, .26), 15); P.f(g, d0 + .08, d0 + pw - .08, a + .25, b - .55, .075, lin(.55, .68, .75, .5), 15);
-    P.f(g, s0 - .05, s1 + .05, b + .02, b + .58, .06, ba.t, 15);
-    toldoLoja(P, g, s0, s1, b - .02, ba, r, cat);
-    if (cat === 'cafe' || cat === 'restaurante') { const pt = P.p((s0 + s1) / 2, 0, 2.2); if ([3, 4, 7, 10].includes(mat(pt[0], pt[2]))) { const c = (s0 + s1) / 2; P.cx(g, c - .34, c + .34, a + .70, a + .75, 1.35, 2.05, CLARO, 15); P.cx(g, c - .04, c + .04, a, a + .70, 1.66, 1.74, lin(.25, .25, .25), 15); } }
+    const cat = categoriaLoja(x), r = sementeLoja(x), est = (r(), r(), r()); P.f(g, s0 - .16, s1 + .16, a - .3, b + .16, .02, PEDRA, 9); vitr && vitr.poe(P, s0, s1, a, b, .035, cat); const FR = lin(.1, .1, .1), m = est < .5 ? s0 + .95 : s1 - .95; P.f(g, m - .03, m + .03, a, b, .05, FR, 15); P.f(g, s0, s1, a + 2.18, a + 2.24, .05, FR, 15); if (est < .5) P.f(g, m, s1, a, a + .35, .05, FR, 15); else P.f(g, s0, m, a, a + .35, .05, FR, 15);
+    P.f(g, s0 - .2, s1 + .2, b + .2, b + .72, .1, ba.t, 15); if ((cat === 'cafe' || cat === 'restaurante' || est < .3) && b < a + 3.4) toldoLoja(P, g, s0, s1, b + .14, ba, sementeLoja(x), cat);
 }
 
 /** gera um edificio; perto = janelas recuadas, varandas...; longe = volumes com vaos planos */
@@ -154,7 +150,7 @@ function fazEdificio(e, i, g, v, gg, perto, placas) {
     const r = semente(i * 31 + 7), T = [], P0 = e.p[0]; let hs = 0, hmin = 1e9, hmax = -1e9, n = 0; for (let k = 0; k < P0.length; k += 2) { const h = e.gh ? e.gh[n] : altura(P0[k] / 100, P0[k + 1] / 100); T.push(h); hs += h; hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); n++; } if (!e.gh) e.gh = T;
     const gm = hs / n, top = gm + e.h, st = e.s, G = { ph: r() * 50 }; e.top = top; const base = Math.max(hmin, Math.min(hmax, gm + .1));
     let cor = null; if (/^#[0-9a-f]{6}$/i.test(e.c)) { cor = hex(e.c, 1.25); const m = Math.max(...cor); if (m < .12) cor = null; } cor = cor || hex(PAL[st][r() * PAL[st].length | 0]); const ace = hex(ACE[r() * ACE.length | 0]), cx = st === 1 ? CAIXI[[0, 0, 0, 1, 1, 2, 4][r() * 7 | 0]] : CAIXI[[0, 3, 3, 2][r() * 4 | 0]];
-    const arc = M.baixa && (/^#(dbbe39|a8edec)$/.test(e.c || '')) && e.h > 15; if (arc) { cor = hex('#e3b04b', 1.15); } let cam = 7; if (st === 1 && !arc && r() < .22) { cam = r() < .7 ? 10 : 11; cor = lin(.97, .97, .97); } if (st === 3) cam = r() < .5 ? 9 : 6; if (st === 4) cam = 12; const parap = e.i ? 0 : st === 4 ? .7 : .85, tw = top + (e.i ? 0 : parap * .4);
+    const arc = M.baixa && (/^#(dbbe39|a8edec)$/.test(e.c || '')) && e.h > 15; if (arc) { cor = hex('#e3b04b', 1.15); } let cam = 7; if (st === 1 && !arc && r() < .22) { cam = r() < .84 ? 10 : 11; cor = lin(.97, .97, .97); } if (st === 3) cam = r() < .5 ? 9 : 6; if (st === 4) cam = 12; const parap = e.i ? 0 : st === 4 ? .7 : .85, tw = top + (e.i ? 0 : parap * .4);
     let pr, r0, nf; { const H = e.h; if (arc) { r0 = 6.2; nf = 2; pr = (H - r0 - .5) / nf; } else if (st === 1) { r0 = Math.min(H * .42, 4.0); nf = e.l > 1 ? Math.round(e.l) - 1 : Math.max(0, Math.round((H - r0 - .3) / 3.25)); pr = nf ? (H - r0 - .35) / nf : 0; if (pr && pr < 2.6) { nf = Math.max(1, Math.floor((H - r0 - .3) / 2.7)); pr = (H - r0 - .3) / nf; } } else { const a = st === 3 ? 3.5 : 2.9; r0 = st === 3 ? 4 : 3.1; nf = Math.max(0, Math.round((H - r0 - .1) / a)); if (st !== 3 && e.l > 2 && Math.abs((H - r0) / (e.l - 1) - 2.95) < .55) nf = Math.round(e.l) - 1; pr = nf ? (H - r0 - .1) / nf : 0; if (!nf) r0 = Math.max(2.4, H - .3); } }
     const est = [...Array(16)].map(() => r()), gTipo = r() < .5 ? 0 : 1, fxs = r() < .5, vb = r(), marq = r(); let maior = 0; const ws = []; let vi = 0;
     for (const [ri, ring] of e.p.entries()) { const N = ring.length / 2; for (let k = 0; k < N; k++) { const a = k * 2, b = ((k + 1) % N) * 2, L = Math.hypot(ring[a] - ring[b], ring[a + 1] - ring[b + 1]) / 100, w = { L, ax: ring[a] / 100, az: ring[a + 1] / 100, bx: ring[b] / 100, bz: ring[b + 1] / 100, nb: e.v[vi], i: vi, ri, ga: ri ? gm : T[k], gb: ri ? gm : T[(k + 1) % N] }; vi++; if (L > .05) ws.push(w); if (!ri && !w.nb && L > maior) maior = L; } }
@@ -162,7 +158,7 @@ function fazEdificio(e, i, g, v, gg, perto, placas) {
     for (const w of ws) {
         const P = new Parede(e, w.bx, w.bz, w.ax, w.az, G), L = w.L, yl = Math.min(w.ga, w.gb) - .5;
         if (w.nb > 0) { const y = gm + w.nb - 1.2; if (y < tw - .2) P.f(g, 0, L, Math.max(yl, y), tw, 0, esc3(cor, .92), cam > 9 && cam < 12 ? 7 : cam); continue; }
-        const yg = Math.max(w.ga, w.gb), y0 = Math.max(base, yg - 1.2), pat = w.ri > 0, cp = pat && cam > 9 && cam < 12 ? 7 : cam; const V = []; // vaos: [s0,s1,y0,y1,tipo,extra]
+        const yg = Math.max(w.ga, w.gb), y0 = Math.max(base, yg - .7), pat = w.ri > 0, cp = pat && cam > 9 && cam < 12 ? 7 : cam; const V = []; // vaos: [s0,s1,y0,y1,tipo,extra]
         const mg = st === 1 ? .75 : .9, md = arc ? 3.5 : st === 1 ? 2.35 : st === 3 ? 3.2 : st === 4 ? 11 : st === 5 ? 6 : 3.35; let nb = Math.floor((L - 2 * mg + md * .35) / md); if (nb < 1 && L > 2.2) nb = 1; const pa = nb ? (L - 2 * mg) / nb : 0, cs = q => mg + pa * (q + .5); const lj = lojas[w.i] ? lojas[w.i].map(l => { const c = clamp(L - l[1], 1.6, L - 1.6), b = nb ? clamp(Math.round((c - mg) / pa - .5), 0, nb - 1) : 0; return { b, n: l[2], t: l[3], s: c }; }) : [];
         const rc = y0 + r0; // topo do res-do-chao
         if (nb && L > 1.8) {
@@ -180,6 +176,7 @@ function fazEdificio(e, i, g, v, gg, perto, placas) {
                 }
             }
         }
+        for (const q of V) if ('LDPR'.includes(q[4]) || st === 3 && q[5] === undefined) { const c = chaoFrente(P, (q[0] + q[1]) / 2, perto); q[2] = Math.max(c + .02, yl + .1); if (q[4] === 'L') q[3] = Math.max(Math.min(q[2] + 2.95, rc - .85), q[2] + 2.15); else if (q[3] < q[2] + 2.05) q[3] = q[2] + 2.1; q[3] = Math.min(q[3], q[2] + 4.6); q.ch = 1; }
         const ok = V.filter(q => q[2] > (q[4] === 'J' || q[4] === 'K' ? lerp(w.gb, w.ga, (q[0] + q[1]) / 2 / L) + .35 : -1e9) && q[3] < tw - .12 && q[0] > .1 && q[1] < L - .1), cb = st === 1 && (arc || est[3] < .5) && !pat ? [PEDRA, 9] : st === 3 ? [esc3(PEDRA, .8), 9] : [cor, cp];
         if (!perto) {
             P.f(g, 0, L, yl, rc, 0, cb[0], cb[1], .62, 1); P.f(g, 0, L, rc, tw, 0, cor, cp);
@@ -188,11 +185,11 @@ function fazEdificio(e, i, g, v, gg, perto, placas) {
         } else {
             // parede com aberturas verdadeiras
             const faixaP = (a, b, c, k, es) => { const vs = ok.filter(q => q[2] >= a - .01 && q[2] < b).sort((x, y) => x[0] - y[0]); let s = 0; for (const q of vs) { if (q[0] < s - .001) { q.x = 1; continue; } P.f(g, s, q[0], a, b, 0, c, k, es, 1); P.f(g, q[0], q[1], a, q[2], 0, c, k, es, 1); P.f(g, q[0], q[1], Math.min(b, q[3]), b, 0, c, k); s = q[1]; } P.f(g, s, L, a, b, 0, c, k, es, 1); };
-            if (yl < y0) P.f(g, 0, L, yl, y0, 0, cb[0], cb[1], .5, .8); if (st < 4) { faixaP(y0, rc, cb[0], cb[1], .78); for (let f = 0; f < nf; f++) faixaP(rc + pr * f, rc + pr * (f + 1), cor, cp, 1); P.f(g, 0, L, rc + pr * nf, tw, 0, cor, cp); } else faixaP(y0, tw, cor, cp, .85);
-            if (st === 1) { if (!pat) { if (!arc) P.cx(g, 0, L, y0 - .6, y0 + .55, 0, .045, PEDRA, 9, 3); P.cx(g, 0, L, rc - .16, rc, 0, .09, PEDRA, 9, 7); for (const s of [0, L - .42]) P.cx(g, s, s + .42, rc, tw - .3, 0, .05, PEDRA, 9, 25); P.cx(g, -.05, L + .05, tw - .32, tw - .16, 0, .14, PEDRA, 9); P.cx(g, -.1, L + .1, tw - .16, tw + .02, 0, .30, PEDRA, 9); } }
-            else if (st === 0 || st === 2) { P.cx(g, 0, L, y0 - .6, y0 + .45, 0, .03, esc3(PEDRA, .75), 6, 3); if (fxs) for (let f = 0; f <= nf; f++) P.cx(g, 0, L, rc + pr * f - .16, rc + pr * f, 0, .045, CLARO, 6, 7); }
+            const rodape = (h1, o, c, k, fs) => { let s = 0; for (const q of ok.filter(q => q[2] < h1 && q.ch || q[4] === 'A').sort((a, b) => a[0] - b[0])) { P.cx(g, s, q[0] - .17, yl, h1, 0, o, c, k, fs | 24); s = q[1] + .17; } P.cx(g, s, L, yl, h1, 0, o, c, k, fs | 24); }; if (st < 4) { faixaP(yl, rc, cb[0], cb[1], .7); for (let f = 0; f < nf; f++) faixaP(rc + pr * f, rc + pr * (f + 1), cor, cp, 1); P.f(g, 0, L, rc + pr * nf, tw, 0, cor, cp); } else faixaP(yl, tw, cor, cp, .75);
+            if (st === 1) { if (!pat) { if (!arc) rodape(y0 + .55, .045, PEDRA, 9, 3); P.cx(g, 0, L, rc - .16, rc, 0, .09, PEDRA, 9, 7); for (const s of [0, L - .42]) P.cx(g, s, s + .42, rc, tw - .3, 0, .05, PEDRA, 9, 25); P.cx(g, -.05, L + .05, tw - .32, tw - .16, 0, .14, PEDRA, 9); P.cx(g, -.1, L + .1, tw - .16, tw + .02, 0, .30, PEDRA, 9); } }
+            else if (st === 0 || st === 2) { rodape(y0 + .45, .03, esc3(PEDRA, .75), 6, 3); if (fxs) for (let f = 0; f <= nf; f++) P.cx(g, 0, L, rc + pr * f - .16, rc + pr * f, 0, .045, CLARO, 6, 7); }
             else if (st === 3) for (let f = 0; f <= nf; f++) P.cx(g, 0, L, rc + pr * f - .12, rc + pr * f + .12, 0, .12, cor, cam, 7);
-            else if (st === 4) { P.cx(g, 0, L, y0 - .6, y0 + .9, 0, .05, lin(.6, .6, .58), 6, 3); P.cx(g, 0, L, tw - 1.2, tw - .5, 0, .04, ace, 12, 7); }
+            else if (st === 4) { rodape(y0 + .9, .05, lin(.6, .6, .58), 6, 3); P.cx(g, 0, L, tw - 1.2, tw - .5, 0, .04, ace, 12, 7); }
             for (const q of ok) {
                 if (q.x) continue; const [s0, s1, a, b, t, x] = q, m = (s0 + s1) / 2, o = { cor, cam: cp, cx, r, est: st === 1 ? 0 : r() < .45 ? r() * .75 : r() < .18 ? 1 : .08, pd: st === 1 || st === 0 };
                 if (st === 1 && t !== 'A') { o.ban = .74; o.pin = 3; o.pr = .24; if (r() < .16) { o.est = .3 + r() * .6; } moldura(P, g, s0, s1, a, b, .15, .045, PEDRA, 9, t !== 'J'); }
@@ -204,7 +201,7 @@ function fazEdificio(e, i, g, v, gg, perto, placas) {
                     else { varanda(P, g, gg, m - hw, m + hw, y, 1.0, gTipo, est[7] < .6 ? ace : cor, 7); if (r() < .22) { let s = m - hw + .15; while (s < m + hw - .5) { const w2 = .25 + r() * .4, h = .4 + r() * .55, c = ROUPA[r() * 8 | 0]; const A = P.p(s, y + .92 - h, 1.12), B = P.p(s + w2, y + .92 - h, 1.13); g.q(A, B, [B[0], y + .92, B[2]], [A[0], y + .92, A[2]], c, 15); g.q(B, A, [A[0], y + .92, A[2]], [B[0], y + .92, B[2]], c, 15); s += w2 + .06; } } else if (r() < .3) { P.cx(g, m - hw + .15, m - hw + .75, y, y + .35, .3, .6, lin(.6, .3, .2), 15); P.cx(g, m - hw + .1, m - hw + .8, y + .35, y + .75, .25, .65, lin(.25, .4, .16), 3); } if (r() < .2) P.cx(g, m + hw - .5, m + hw - .1, y + 1.3, y + 1.9, .2, .28, lin(.85, .85, .85), 15); }
                 } else if (t === 'P' || t === 'D') { // porta
                     const d = .28, C = st === 1 ? cx === CAIXI[0] ? CAIXI[est[2] < .5 ? 1 : 2] : cx : est[2] < .5 ? lin(.6, .6, .6) : CAIXI[2]; vaoJanela(P, g, v, s0, s1, a, b, { ...o, est: 0, pr: d, ban: .78, pin: 0, cx: C }); const yb = lerp(a, b, .76); if (st === 1) for (const [p0, p1] of [[s0 + .05, m - .02], [m + .02, s1 - .05]]) { P.f(g, p0, p1, a, yb, -d + .03, C, 15, .8, 1); P.cx(g, p0 + .1, p1 - .1, a + .2, lerp(a, yb, .45), -d + .03, -d + .055, esc3(C, 1.15), 15); P.cx(g, p0 + .1, p1 - .1, lerp(a, yb, .52), yb - .12, -d + .03, -d + .055, esc3(C, 1.15), 15); }
-                    if (st === 0) { P.cx(g, s0 - .5, s1 + .5, b + .1, b + .26, 0, 1.3, CLARO, 6); P.cx(g, s0 - .5, s1 + .5, y0 - .5, a, 0, .9, PEDRA, 9); } if (t === 'P') placas && placas.num(P, s1 + .28, a + 1.7, i);
+                    if (st === 0) { P.cx(g, s0 - .5, s1 + .5, b + .1, b + .26, 0, 1.3, CLARO, 6); P.cx(g, s0 - .3, s1 + .3, a - .5, a, 0, .35, PEDRA, 9); } if (t === 'P') placas && placas.num(P, s1 + .28, a + 1.7, i);
                 } else if (t === 'A') { arcada(P, g, s0, s1, a, b); }
                 else if (t === 'R') { P.f(g, s0, s1, a, b, -.15, lin(.72, .74, .76), 12, .8, .8); moldura(P, g, s0, s1, a, b, .15, .05, lin(.35, .36, .37), 15, 1); }
                 else if (t === 'L') { lojaPerto(P, g, v, s0, s1, a, b, x, MARCA(x.n, x.t), placas); }
@@ -238,23 +235,42 @@ function arcada(P, g, s0, s1, a, b) {
     P.f(g, s0 - .6, s1 + .6, a, b + .3, D, K, 7, .55, .4); P.f(g, m - .7, m + .7, a, a + 3.1, D + .03, lin(.20, .13, .08), 15, .7, .7); P.cx(g, s0 - .1, s0 + .02, yc - .12, yc + .06, 0, .09, PEDRA, 9); P.cx(g, s1 - .02, s1 + .1, yc - .12, yc + .06, 0, .09, PEDRA, 9); g.q(P.p(s0 - .6, a, 0), P.p(s1 + .6, a, 0), P.p(s1 + .6, a, D), P.p(s0 - .6, a, D), esc3(PEDRA, .6), 13); g.q(P.p(s0 - .6, b + .3, D), P.p(s1 + .6, b + .3, D), P.p(s1 + .6, b + .3, -.02), P.p(s0 - .6, b + .3, -.02), esc3(K, .5), 7);
 }
 const _mc = {}; function MARCA(n, t) { const k = n.toLowerCase(), q = [['pingo doce', '#ffffff', '#3d9b35'], ['continente', '#e2001a', '#ffffff'], ['lidl', '#0050aa', '#ffe500'], ['minipreço', '#e2001a', '#ffffff'], ['mcdonald', '#264f36', '#ffc72c'], ['galp', '#ff6a00', '#ffffff'], ['repsol', '#ff8200', '#ffffff'], ['bp', '#00914c', '#ffe600'], ['millennium', '#d1005d', '#ffffff'], ['caixa geral', '#0069b4', '#ffffff'], ['santander', '#ec0000', '#ffffff'], ['novo banco', '#ffffff', '#008a5e'], ['bpi', '#ff6900', '#ffffff'], ['ctt', '#df0024', '#ffffff'], ['starbucks', '#006241', '#ffffff'], ['burger king', '#502314', '#f5ebdc'], ['zara', '#111111', '#ffffff'], ['h&m', '#ffffff', '#cc071e'], ['auchan', '#e2001a', '#ffffff'], ['worten', '#e2001a', '#ffffff']].find(q => k.includes(q[0])); if (q) return { f: q[1], l: q[2], t: hex(q[1]) }; const T = { farmacia: ['#0b7a3e', '#ffffff'], cafe: ['#5a2f1b', '#f6e7c8'], pastelaria: ['#7a3b1e', '#fbeed2'], restaurante: ['#7c1f1d', '#f8ead0'], bar: ['#1d1d1f', '#f2c14e'], banco: ['#12406e', '#ffffff'], supermercado: ['#2f7d32', '#ffffff'], correios: ['#d0021b', '#ffffff'], clinica: ['#e9f3f5', '#1c6d86'] }[t]; let h = 0; for (const c of n) h = h * 31 + c.charCodeAt(0) >>> 0; const F = [['#23324a', '#f3ead7'], ['#efe8da', '#2b2b2b'], ['#3a4a3a', '#efe6cf'], ['#6b2430', '#f6eadb'], ['#1f1f22', '#e8e4da'], ['#24555b', '#ffffff'], ['#d9c7a3', '#3b2b1b']]; const c = T || F[h % F.length]; return { f: c[0], l: c[1], t: hex(c[0]) }; }
-class Placas { // atlas de letreiros por bloco
-    constructor() { this.c = document.createElement('canvas'); this.c.width = 1024; this.c.height = 2560; this.x = this.c.getContext('2d'); this.n = 0; this.m = 0; this.g = new Malha(); }
-    loja(P, s, w, y, l, b) { if (this.n >= 72) return; const r = this.n++, X = r % 2 * 512, Y = (r >> 1) * 64, x = this.x, W = Math.min(7, Math.max(w + 1.3, 3.4)), h = W / 6; x.fillStyle = b.f; x.fillRect(X, Y, 512, 64); x.fillStyle = b.l; x.textAlign = 'center'; x.textBaseline = 'middle'; let f = 46; const t = l.n, cat = categoriaLoja(l), fonte = { cafe: 'Georgia', restaurante: 'Georgia', joalharia: 'Times New Roman', farmacia: 'Arial', supermercado: 'Arial', banco: 'Helvetica Neue, Arial', roupa: 'Trebuchet MS', livros: 'Georgia', eletronica: 'Arial' }[cat] || ['Georgia', 'Arial', 'Trebuchet MS'][t.length % 3]; x.strokeStyle = b.l; x.lineWidth = 3; x.strokeRect(X + 5, Y + 5, 502, 54); do x.font = `${cat === 'joalharia' || cat === 'roupa' ? '500' : '700'} ${f}px ${fonte}`; while (x.measureText(t).width > 470 && (f -= 2) > 14); x.fillText(t, X + 256, Y + 30); const sub = { cafe: 'CAFÉ · PASTELARIA', restaurante: 'RESTAURANTE', farmacia: 'FARMÁCIA', supermercado: 'SUPERMERCADO', banco: 'BANCO', joalharia: 'OURIVESARIA', roupa: 'MODA', livros: 'LIVRARIA' }[cat]; if (sub && f >= 26) { x.font = '600 13px Arial'; x.globalAlpha = .85; x.fillText(sub, X + 256, Y + 52); x.globalAlpha = 1; } const s0 = clamp(s - W / 2, .1, P.L - W - .1), s1 = s0 + W, u = X / 1024, v = 1 - (Y + 64) / 2560; this.g.q(P.p(s0, y, .16), P.p(s1, y, .16), P.p(s1, y + h, .16), P.p(s0, y + h, .16), [1, 1, 1], 0, u + .002, v + .001, u + .498, v + .0242); const c = b.t; P.cx(this.cx, s0 - .02, s1 + .02, y - .02, y + h + .02, 0, .12, esc3(c, .8), 15);
+class Placas { // atlas de letreiros por bloco (do tamanho preciso, para nao engasgar)
+    constructor(nl = 72) { this.c = document.createElement('canvas'); this.c.width = 1024; this.H = this.c.height = nl <= 12 ? 512 : nl <= 28 ? 1024 : 2048; this.mx = (this.H - 128) / 32; this.x = this.c.getContext('2d'); this.n = 0; this.m = 0; this.g = new Malha(); }
+    loja(P, s, w, y, l, b) { if (this.n >= this.mx) return; const r = this.n++, X = r % 2 * 512, Y = (r >> 1) * 64, x = this.x, W = Math.min(7, Math.max(w + 1.3, 3.4)), h = W / 6; x.fillStyle = b.f; x.fillRect(X, Y, 512, 64); x.fillStyle = b.l; x.textAlign = 'center'; x.textBaseline = 'middle'; let f = 46; const t = l.n, cat = categoriaLoja(l), fonte = { cafe: 'Georgia', restaurante: 'Georgia', joalharia: 'Times New Roman', farmacia: 'Arial', supermercado: 'Arial', banco: 'Helvetica Neue, Arial', roupa: 'Trebuchet MS', livros: 'Georgia', eletronica: 'Arial' }[cat] || ['Georgia', 'Arial', 'Trebuchet MS'][t.length % 3]; x.strokeStyle = b.l; x.lineWidth = 3; x.strokeRect(X + 5, Y + 5, 502, 54); do x.font = `${cat === 'joalharia' || cat === 'roupa' ? '500' : '700'} ${f}px ${fonte}`; while (x.measureText(t).width > 470 && (f -= 2) > 14); x.fillText(t, X + 256, Y + 30); const sub0 = { cafe: 'CAFÉ · PASTELARIA', restaurante: 'RESTAURANTE', farmacia: 'FARMÁCIA', supermercado: 'SUPERMERCADO', banco: 'BANCO', joalharia: 'OURIVESARIA', roupa: 'MODA', livros: 'LIVRARIA' }[cat], sub = (l.t || '').includes('|') ? l.t.split('|')[1].toUpperCase() : l.t === 'bar' ? 'BAR' : sub0; if (sub && f >= 26) { x.font = '600 13px Arial'; x.globalAlpha = .85; x.fillText(sub, X + 256, Y + 52); x.globalAlpha = 1; } const s0 = clamp(s - W / 2, .1, P.L - W - .1), s1 = s0 + W, u = X / 1024, v = 1 - (Y + 64) / this.H; this.g.q(P.p(s0, y, .16), P.p(s1, y, .16), P.p(s1, y + h, .16), P.p(s0, y + h, .16), [1, 1, 1], 0, u + .002, v + 2 / this.H, u + .498, v + 62 / this.H); const c = b.t; P.cx(this.cx, s0 - .02, s1 + .02, y - .02, y + h + .02, 0, .12, esc3(c, .8), 15);
         if (l.t === 'farmacia') { const a = P.p(s1 + .3, y - .1, .7); this.cx.caixa(a[0], a[1], a[2], .10, .7, .7, Math.atan2(-P.dz, P.dx), lin(.05, .8, .25), 15); } }
-    num(P, s, y, i) { if (this.m >= 60) return; const r = this.m++, X = (r % 15) * 64, Y = 2432 + (r / 15 | 0) * 32, x = this.x; x.fillStyle = '#f4f1e8'; x.fillRect(X, Y, 62, 31); x.strokeStyle = '#25518f'; x.lineWidth = 2; x.strokeRect(X + 2, Y + 2, 58, 27); x.fillStyle = '#1d3f73'; x.font = 'bold 21px Georgia'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(this.no || 1 + (i * 7) % 130), X + 31, Y + 17); const u = X / 1024, v = 1 - (Y + 31) / 2560; this.g.q(P.p(s, y, .025), P.p(s + .3, y, .025), P.p(s + .3, y + .15, .025), P.p(s, y + .15, .025), [1, 1, 1], 0, u, v, u + .0605, v + .0121); }
+    num(P, s, y, i) { if (this.m >= 60) return; const r = this.m++, X = (r % 15) * 64, Y = this.H - 128 + (r / 15 | 0) * 32, x = this.x; x.fillStyle = '#f4f1e8'; x.fillRect(X, Y, 62, 31); x.strokeStyle = '#25518f'; x.lineWidth = 2; x.strokeRect(X + 2, Y + 2, 58, 27); x.fillStyle = '#1d3f73'; x.font = 'bold 21px Georgia'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(this.no || 1 + (i * 7) % 130), X + 31, Y + 17); const u = X / 1024, v = 1 - (Y + 31) / this.H; this.g.q(P.p(s, y, .025), P.p(s + .3, y, .025), P.p(s + .3, y + .15, .025), P.p(s, y + .15, .025), [1, 1, 1], 0, u, v, u + .0605, v + 31 / this.H); }
 }
 function fazEdificiosLonge() {
     matPr = matPr || matMundo(false); matVid = matVid || (() => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .07, metalness: .25, envMapIntensity: 1.5 }); m.shadowSide = THREE.DoubleSide; return m; })();
     const B = new Map(); M.ed.forEach((e, i) => { let x = 0, z = 0; const p = e.p[0]; for (let k = 0; k < p.length; k += 2) { x += p[k]; z += p[k + 1]; } x /= p.length * 50; z /= p.length * 50; const k = Math.floor(x / 80) + ',' + Math.floor(z / 80); let b = B.get(k); if (!b) B.set(k, b = { ed: [], x: 0, z: 0 }); b.ed.push(i); b.x += x; b.z += z; b.lojas = (b.lojas || 0) + (e.lj ? e.lj.length : 0); });
-    const mc = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     for (const b of B.values()) { b.x /= b.ed.length; b.z /= b.ed.length; b.t = 0; blocosEd.push(b); }
-    return async prog => { let q = 0; for (const b of blocosEd) { const g = new Malha(), v = new Malha(); for (const i of b.ed) fazEdificio(M.ed[i], i, g, v, null, false, null); b.lo = new THREE.Group(); b.lo.add(g.mesh(matPr)); if (v.nv) { b.lo.add(v.mesh(matVid)); } mundo.add(b.lo); if (q++ % 6 === 0) { prog(q / blocosEd.length); await espera(); } } };
+    matVid.userData.forte = 1; fazSilhuetas();
 }
-/** detalhe a volta do carro: feito aos poucos para nao dar solavancos */
-let obra = null; function verEdificios(cx, cz, ms) {
-    const D = Q.det; for (const b of blocosEd) { const d = Math.hypot(b.x - cx, b.z - cz) - 40; b.d = d; b.lo.visible = d < Q.ver && !(b.hi && d < D * 1.25); if (b.hi) { b.hi.visible = d < D * 1.25; if (d > D * 1.9) { b.hi.traverse(o => { o.geometry && o.geometry.dispose(); if (o.userData.t) { o.material.map.dispose(); o.material.dispose(); } }); mundo.remove(b.hi); b.hi = null; b.lo.visible = d < Q.ver; } } }
-    if (!obra) { let m = null, ms2 = 1e9; for (const b of blocosEd) if (!b.hi && b.d < D) { const sc = b.d - Math.min(35, (b.lojas || 0) * 2.5); if (sc < ms2) { ms2 = sc; m = b; } } if (!m) return false; obra = { b: m, i: 0, g: new Malha(), v: new Malha(), gg: new Malha(), p: new Placas() }; obra.p.cx = obra.g; }
-    const t0 = performance.now(), o = obra; while (o.i < o.b.ed.length && performance.now() - t0 < ms) { const i = o.b.ed[o.i++], e = M.ed[i]; o.p.no = (e.pt && e.pt[0] && e.pt[0][2]) || 0; fazEdificio(e, i, o.g, o.v, o.gg, true, o.p); }
-    if (o.i >= o.b.ed.length) { const h = new THREE.Group(); h.add(o.g.mesh(matPr)); if (o.v.nv) h.add(o.v.mesh(matVid)); if (o.gg.nv) { const m = o.gg.mesh(matGrade(), false); h.add(m); } if (o.p.g.nv) { const t = new THREE.CanvasTexture(o.p.c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; const m = o.p.g.mesh(new THREE.MeshStandardMaterial({ map: t, roughness: .55, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .38 }), false); m.geometry.setAttribute('uv', m.geometry.attributes.uvm); m.userData.t = 1; h.add(m); } mundo.add(h); o.b.hi = h; o.b.lo.visible = false; obra = null; } return true;
+/** a cidade toda em volumes simples (paredes com janelas desenhadas pela placa grafica e telhado real): e o que se ve ao longe */
+let matSil; function fazMatSil() {
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vQ; varying float vN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 qw = vec4(position, 1.);\n#ifdef USE_INSTANCING\nqw = instanceMatrix * qw; vec3 nq = mat3(instanceMatrix) * normal; nq = normalize(nq);\n#else\nvec3 nq = normal;\n#endif\nvQ = vec3(dot(qw.xz, vec2(-nq.z, nq.x)), qw.y, length(qw.xz - cameraPosition.xz)); vN = abs(nq.y);');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vQ; varying float vN;').replace('#include <color_fragment>', `#include <color_fragment>
+if (vN < .4) { vec2 c = vec2(vQ.x / 2.9, vQ.y / 3.1), f = fract(c); vec2 i = floor(c); float h = fract(sin(dot(i, vec2(12.9, 78.2))) * 43758.5); float b = 1. - smoothstep(500., 1500., vQ.z); float w = step(.29, f.x) * step(f.x, .71) * step(.24, f.y) * step(f.y, .80); diffuseColor.rgb *= mix(.80, mix(1., .22 + .5 * step(.72, h), w), b); }`); }; m.customProgramCacheKey = () => 'sil'; return m;
+}
+const corSil = (e, i) => { let c = null; if (/^#[0-9a-f]{6}$/i.test(e.c)) { c = hex(e.c, 1.25); if (Math.max(...c) < .12) c = null; } const r = semente(i * 31 + 7); return c || hex(PAL[e.s][r() * PAL[e.s].length | 0]); };
+function fazSilhuetas() {
+    matSil = matSil || fazMatSil(); for (const b of blocosEd) {
+        const p = [], n = [], c = [], ix = []; for (const i of b.ed) { const e = M.ed[i]; if (/^Arco do Triunfo/.test(e.nm) || e.ty === 'roof') continue; const P0 = e.p[0]; if (!e.gh) { e.gh = []; for (let k = 0; k < P0.length; k += 2) e.gh.push(relevo(P0[k] / 100, P0[k + 1] / 100)); } const gm = e.gh.reduce((a, b) => a + b, 0) / e.gh.length, top = gm + e.h, y0 = Math.min(...e.gh) - .5, C = corSil(e, i).map(v => clamp(v * .78, 0, 1) * 255); let vi = 0;
+            for (const r of e.p) for (let k = 0, N = r.length / 2; k < N; k++) { const a = k * 2, q = ((k + 1) % N) * 2, nb = e.v[vi++], ax = r[a] / 100, az = r[a + 1] / 100, bx = r[q] / 100, bz = r[q + 1] / 100, L = Math.hypot(ax - bx, az - bz); if (L < .4) continue; const y = nb > 0 ? Math.max(y0, gm + nb - 1.2) : y0; if (y > top - .3) continue; const nx = -(az - bz) / L * 127, nz = (ax - bx) / L * 127, v = p.length / 3; p.push(bx, y, bz, ax, y, az, ax, top, az, bx, top, bz); for (let j = 0; j < 4; j++) { n.push(nx, 0, nz); const s = j < 2 ? .8 : 1; c.push(C[0] * s, C[1] * s, C[2] * s); } ix.push(v, v + 1, v + 2, v, v + 2, v + 3); }
+            const [rv, rt] = e.r, d = e.i ? 3 : 2, v = p.length / 3, T = e.i ? [104, 50, 32] : [84, 79, 73]; for (let k = 0; k < rv.length; k += d) { p.push(rv[k] / 100, top + (e.i ? rv[k + 2] / 100 : 0), rv[k + 1] / 100); n.push(0, 127, 0); c.push(...T); } for (let k = 0; k < rt.length; k += 3) { const A = rt[k] * d, B = rt[k + 1] * d, D = rt[k + 2] * d, w = (rv[B] - rv[A]) * (rv[D + 1] - rv[A + 1]) - (rv[B + 1] - rv[A + 1]) * (rv[D] - rv[A]); w < 0 ? ix.push(v + rt[k], v + rt[k + 1], v + rt[k + 2]) : ix.push(v + rt[k], v + rt[k + 2], v + rt[k + 1]); } }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(n), 3, true)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(c), 3, true)); g.setIndex(ix); b.ex = new THREE.Mesh(g, matSil); b.ex.matrixAutoUpdate = false; b.ex.visible = false; mundo.add(b.ex); b.vis = 0; b.d = 1e9; if (!ix.length) b.nada = true;
+    }
+}
+const larga = g => { g.traverse(o => { o.geometry && o.geometry.dispose(); if (o.userData.t) { o.material.map.dispose(); o.material.dispose(); } }); mundo.remove(g); };
+/** decide o que cada bloco mostra e vai construindo o que falta, aos poucos, para nao dar solavancos */
+let obra = null, sombraSuja = true; function verEdificios(cx, cz, ms) {
+    const D = Q.det, Z = camM > 1 ? 1.6 : 1; let me = null, mt = '', mp = 1e9; for (const b of blocosEd) {
+        const d = b.d = Math.max(0, Math.hypot(b.x - cx, b.z - cz) - 40), v = veBloco(b, d), h = v && b.hi && d < D * 1.25, l = v && !h && b.lo && d < Q.ver * Z; if (b.hi) b.hi.visible = !!h; if (b.lo) b.lo.visible = !!l; b.ex.visible = v && !h && !l;
+        if (b.hi && d > D * 1.9 + 25) { larga(b.hi); b.hi = null; sombraSuja = true; } if (b.lo && d > Q.ver * 1.7) { larga(b.lo); b.lo = null; }
+        if (obra && obra.b === b) continue; if (!b.hi && d < D) { const s = d - Math.min(20, (b.lojas || 0)) + (b.lo ? 0 : -30) + (v ? 0 : 60); if (s < mp) { mp = s; me = b; mt = 'hi'; } } else if (!b.lo && !b.hi && d < Q.ver) { const s = d + 20 + (v ? 0 : 300); if (s < mp) { mp = s; me = b; mt = 'lo'; } }
+    }
+    if (!obra) { if (!me) return false; obra = { b: me, t: mt, i: 0, g: new Malha(), v: new Malha(), gg: mt === 'hi' ? new Malha() : null, p: mt === 'hi' ? new Placas(me.lojas) : null, w: new Vitrine() }; if (obra.p) obra.p.cx = obra.g; }
+    const t0 = performance.now(), o = obra, hi = o.t === 'hi'; vitr = o.w; while (o.i < o.b.ed.length && performance.now() - t0 < ms) { const i = o.b.ed[o.i++], e = M.ed[i]; if (hi) o.p.no = (e.pt && e.pt[0] && e.pt[0][2]) || 0; fazEdificio(e, i, o.g, o.v, o.gg, hi, o.p); }
+    if (o.i >= o.b.ed.length) { const h = new THREE.Group(); if (o.g.nv) h.add(o.g.mesh(matPr)); if (o.v.nv) h.add(o.v.mesh(matVid, false)); if (o.w.nv) h.add(o.w.mesh()); if (hi) { if (o.gg.nv) h.add(o.gg.mesh(matGrade(), false)); if (o.p.g.nv) { const t = new THREE.CanvasTexture(o.p.c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; const m = o.p.g.mesh(new THREE.MeshLambertMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .25 }), false); m.geometry.setAttribute('uv', m.geometry.attributes.uvm); m.userData.t = 1; h.add(m); } } h.matrixAutoUpdate = false; h.visible = false; mundo.add(h); if (hi) { o.b.hi = h; sombraSuja = true; if (o.b.lo) { larga(o.b.lo); o.b.lo = null; } } else o.b.lo = h; obra = null; } return true;
 }

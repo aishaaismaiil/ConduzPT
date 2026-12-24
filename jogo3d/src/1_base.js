@@ -10,11 +10,11 @@ const i16 = s => { const u = inf(s); return new Int16Array(u.buffer, u.byteOffse
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const QS = new URLSearchParams(location.search);
 // ------------------------------------------------------------------ qualidade
-const QUAL = { // esc = resolucao; som = mapa de sombras; det = distancia do detalhe dos predios; ver = distancia de visao
-    baixa: { esc: .7, som: 1024, raio: 42, det: 100, ver: 420, arv: 46, esp: 2, tr: 18, pe: 18 },
-    media: { esc: .85, som: 1536, raio: 58, det: 130, ver: 600, arv: 78, esp: 1, tr: 26, pe: 24 },
-    alta: { esc: 1, som: 2048, raio: 80, det: 140, ver: 900, arv: 110, esp: 1, tr: 32, pe: 28 },
-    ultra: { esc: 1.5, som: 4096, raio: 110, det: 200, ver: 1300, arv: 170, esp: 1, tr: 42, pe: 40 }
+const QUAL = { // esc = resolucao; som = mapa de sombras; det = distancia do detalhe dos predios; ver = distancia dos predios inteiros; esp = de quantas em quantas imagens se atualiza um espelho; leve = materiais simples e sombras paradas
+    baixa: { esc: .8, som: 1024, raio: 46, det: 48, ver: 330, arv: 36, esp: 2, tr: 22, pe: 22, leve: true },
+    media: { esc: .85, som: 1536, raio: 58, det: 95, ver: 460, arv: 78, esp: 1, tr: 26, pe: 26 },
+    alta: { esc: 1, som: 2048, raio: 80, det: 130, ver: 700, arv: 110, esp: 1, tr: 32, pe: 32 },
+    ultra: { esc: 1.5, som: 4096, raio: 110, det: 200, ver: 1000, arv: 170, esp: 1, tr: 42, pe: 40 }
 };
 let qNome = 'media', Q = QUAL.media, qAuto = true;
 // ------------------------------------------------------------------ cena
@@ -22,9 +22,9 @@ const canvas = $('c');
 const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: QS.has('teste') });
 R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.06;
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
-const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .08, 2500);
+const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .08, 9000);
 const SOL = V3(Math.cos(.95) * Math.cos(.44), Math.sin(.44), Math.sin(.95) * Math.cos(.44)).normalize(); // sol baixo de fim de tarde (~25 graus): sombras longas
-const NEVOA = new THREE.Color(.80, .62, .47); cena.fog = new THREE.Fog(NEVOA, 160, 850); // nevoa dourada, nao azul lavado
+const NEVOA = new THREE.Color(.90, .74, .60); cena.fog = new THREE.Fog(NEVOA, 90, 4600); // nevoa dourada, nao azul lavado
 const sol = new THREE.DirectionalLight(0xffb877, 3.1); sol.castShadow = true; sol.shadow.bias = -.00025; sol.shadow.normalBias = .035; cena.add(sol, sol.target);
 const amb = new THREE.HemisphereLight(0xc3d2e8, 0x8a6a4e, .48); cena.add(amb);
 // ------------------------------------------------------------------ texturas em camadas
@@ -38,13 +38,14 @@ async function camadas(pref) {
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
 }
 const U = { tCor: { value: null }, tRel: { value: null }, tAO: { value: null }, lim: { value: new THREE.Vector4() }, tempo: { value: 0 } };
+{ const N = 64, d = new Uint8Array(N * N * 4), r = semente(41); for (let i = 0; i < N * N; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = r() * 255; d[i * 4 + 3] = 255; } const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; U.tRui = { value: t }; }
 //            asf  par   calc relva terra laje betao reb  telha pedra azul  verde chapa lajes terra2 liso
 const ESC = [3.6, 1.5, 1.25, 2.6, 4.0, 2.4, 3.2, 3.4, 1.9, 2.4, .56, .46, 1.6, 2.6, 3.0, 2.5], FNOR = [.55, 1.1, .8, .8, .8, .7, .5, .55, 1.3, .6, .5, .5, 1, .8, 1, .3], RUG = [.86, .72, .74, .97, .97, .85, .85, .93, .82, .66, .28, .28, .42, .74, 1, .7];
 const gl = a => a.map(v => Number(v).toFixed(3)).join(',');
 /** material unico do mundo: atributo "cam" escolhe a camada da textura; uv em metros; color = tinta (com sombra de contacto) */
-function matMundo(chao, op = {}) {
-    const m = new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: chao ? .32 : .45 }, op));
-    m.defines = { ...(m.defines || {}), ...(chao ? { CHAO: 1 } : {}) };
+function matMundo(chao, op = {}, leve = false) {
+    const m = leve ? new THREE.MeshPhongMaterial(Object.assign({ vertexColors: true, shininess: 14, specular: 0x0b0a09 }, op)) : new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: chao ? .32 : .45 }, op));
+    m.defines = { ...(m.defines || {}), ...(chao ? { CHAO: 1 } : {}), ...(leve ? { LEVE: 1 } : {}) };
     m.onBeforeCompile = s => {
         Object.assign(s.uniforms, U);
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
@@ -54,12 +55,17 @@ vCam = cam; vW = (modelMatrix * vec4(position,1.)).xyz; vMt = ${chao ? 'vW.xz' :
 precision highp sampler2DArray; uniform sampler2DArray tCor, tRel; uniform sampler2D tAO; uniform vec4 lim; varying float vCam; varying vec2 vMt; varying vec3 vW;
 const float ESC[16] = float[16](${gl(ESC)}); const float FNOR[16] = float[16](${gl(FNOR)}); const float RUG[16] = float[16](${gl(RUG)});
 float hsh(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
-float rui(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y); }
+uniform sampler2D tRui; float rui(vec2 p){ return texture2D(tRui, p / 64.).r; }
 float gRug = 1., gBri = 1.; vec3 gRel = vec3(0,0,1);`)
             .replace('#include <map_fragment>', `
-int L = int(vCam + .5); vec2 uv0 = vMt / ESC[L]; vec4 tx = texture(tCor, vec3(uv0, float(L))); vec3 rl = texture(tRel, vec3(uv0, float(L))).xyz;
+int L = int(vCam + .5); vec2 uv0 = vMt / ESC[L]; vec4 tx = texture(tCor, vec3(uv0, float(L)));
+#ifdef LEVE
+vec3 rl = vec3(.5, .5, 1.);
+#else
+vec3 rl = texture(tRel, vec3(uv0, float(L))).xyz;
+#endif
 float n1 = rui(vMt * .06), n2 = rui(vMt * .37 + 9.);
-#ifdef CHAO
+#if defined(CHAO) && !defined(LEVE)
 if (L==0 || L==3 || L==4 || L==14 || L==6) { vec2 u2 = uv0.yx * .37 + .31; tx = mix(tx, texture(tCor, vec3(u2, float(L))), .45); rl = mix(rl, texture(tRel, vec3(u2, float(L))).xyz, .3); }
 #endif
 vec3 al = tx.rgb * tx.rgb * (tx.rgb * .3 + .7);
@@ -76,17 +82,22 @@ if (L==7||L==6||L==9||L==15) al *= mix(.88, 1.06, n2) * (1. - .16 * smoothstep(.
 #endif
 diffuseColor.rgb *= al; gRel = (rl * 2. - 1.) * vec3(vec2(FNOR[L]), 1.); gRug = RUG[L] * mix(1.08, .90, tx.g);`)
             .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * gRug, .05, 1.);')
-            .replace('#include <normal_fragment_maps>', `{ vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vMt), s1 = dFdy(vMt); vec3 N = normal;
+            .replace('#include <normal_fragment_maps>', leve ? '' : `{ vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vMt), s1 = dFdy(vMt); vec3 N = normal;
 vec3 a1 = cross(q1, N), a0 = cross(N, q0); vec3 T = a1 * s0.x + a0 * s1.x, B = a1 * s0.y + a0 * s1.y; float dt = max(dot(T,T), dot(B,B)); float es = dt == 0. ? 0. : inversesqrt(dt);
 ${chao ? 'es = -es; T *= -1.; B *= 1.;' : ''}
 float lj = 1. - smoothstep(25., 110., length(vViewPosition)); normal = normalize(T * (gRel.x * es * lj * ${chao ? '-1.' : '1.'}) + B * (gRel.y * es * lj * ${chao ? '1.' : '1.'}) + N * max(gRel.z, .3)); }`);
         const li = THREE.ShaderChunk.lights_fragment_begin; let k = li.indexOf('NUM_DIR_LIGHTS ; i') < 0 ? li.indexOf('NUM_DIR_LIGHTS;') : li.indexOf('NUM_DIR_LIGHTS ; i'); if (k < 0) k = li.indexOf('NUM_DIR_LIGHTS');
         k = li.indexOf('RE_Direct( directLight', k);
         if (chao) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', li.slice(0, k) + 'directLight.color *= mix(1., ao.g, smoothstep(raioS*.75, raioS*.95, length(vW.xz-centroS)));\n' + li.slice(k)).replace('varying vec3 vW;', 'varying vec3 vW; uniform float raioS; uniform vec2 centroS;');
+        if (leve) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{ vec3 nw = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(.20,.155,.12), vec3(.36,.40,.47), nw.y * .5 + .5) * ${chao ? '.75' : '1.'}; }`);
         s.uniforms.raioS = U.raioS; s.uniforms.centroS = U.centroS;
     };
-    m.shadowSide = THREE.DoubleSide; m.customProgramCacheKey = () => 'mundo' + (chao ? 1 : 0) + JSON.stringify(op); return m;
+    m.shadowSide = THREE.DoubleSide; m.customProgramCacheKey = () => 'mundo' + (chao ? 1 : 0) + (leve ? 'L' : '') + JSON.stringify(op);
+    if (!leve) { m.userData.leve = matMundo(chao, op, true); m.userData.leve.userData.cheio = m; } return Q.leve && !leve ? m.userData.leve : m;
 }
+/** troca todos os materiais do mundo entre a versao completa e a leve quando muda a qualidade */
+function trocaMateriais() { const f = m => Q.leve ? m.userData.leve || m : m.userData.cheio || m; matCh = matCh && f(matCh); matPr = matPr && f(matPr); mundo.traverse(o => { if (o.isMesh && !Array.isArray(o.material)) o.material = f(o.material); }); }
 U.raioS = { value: 60 }; U.centroS = { value: new THREE.Vector2() };
 // ------------------------------------------------------------------ construtor de malhas
 class Malha {

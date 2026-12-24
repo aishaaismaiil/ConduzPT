@@ -218,10 +218,10 @@ def load_elements(path):
     return elements
 
 
-def convert(elements, water_elements, bbox):
+def convert(elements, water_elements, bbox, origem=None):
     if bbox:
         s, w, n, e = bbox
-        lat0, lon0 = (s + n) / 2.0, (w + e) / 2.0
+        lat0, lon0 = origem or ((s + n) / 2.0, (w + e) / 2.0)
     else:
         lats = [g["lat"] for el in elements for g in el.get("geometry", [])]
         lons = [g["lon"] for el in elements for g in el.get("geometry", [])]
@@ -504,7 +504,11 @@ def convert(elements, water_elements, bbox):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    bbox = None
+    bbox = origem = None
+    if "--origem" in sys.argv:  # lat,lon: para um mapa novo ficar nas mesmas coordenadas de outro
+        txt = sys.argv[sys.argv.index("--origem") + 1]
+        origem = tuple(float(v) for v in txt.split(","))
+        args = [a for a in args if a != txt]
     if "--bbox" in sys.argv:
         bbox = [float(v) for v in sys.argv[sys.argv.index("--bbox") + 1].split(",")]
         args = [a for a in args if a != sys.argv[sys.argv.index("--bbox") + 1]]
@@ -519,7 +523,7 @@ def main():
         is_water = lambda el: el.get("type") != "node" and el.get("tags", {}).get("natural") in ("coastline", "water")
         water = [el for el in elements if is_water(el)]
         elements = [el for el in elements if not is_water(el)]
-    data = convert(elements, water, bbox)
+    data = convert(elements, water, bbox, origem)
     with open(args[1], "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     b = data["bounds"]
